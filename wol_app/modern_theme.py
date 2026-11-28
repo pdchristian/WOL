@@ -629,11 +629,6 @@ QScrollArea#batchScroll > QWidget {{ background: transparent; }}
 #svcApiInfo {{
     color: {t['text_dim']}; font-family: Consolas, monospace; font-size: 11px;
 }}
-#svcMetricValue {{ color: {t['text']}; font-size: 15px; font-weight: 700; }}
-#svcMetricCaption {{
-    color: {t['text_dim']}; font-size: 10px; font-weight: 600;
-    letter-spacing: 0.5px;
-}}
 
 /* ── Log level badges (prototype .level) ─────────────────────────────── */
 #badgeInfo, #badgeWarn, #badgeError {{

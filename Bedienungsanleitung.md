@@ -553,7 +553,7 @@ Das Dashboard kann **benannte Prozesse auf dem Zielsystem beobachten** – z. B.
 Im Dashboard erscheint daraufhin:
 
 - Ein **Status-Chip** pro Prozess im Kopfbereich: **grün** (läuft, API-Port erreichbar bzw. kein Port geprüft), **gelb** (*startet…* – Prozess läuft, Port noch geschlossen) oder **grau** (läuft nicht). Ist das Gerät offline oder der Host Service zu alt (vor Protokoll v3), werden die Chips ausgeblendet.
-- Ein **Service-Panel** mit **PID**, **Uptime**, **Prozess-RAM** und **Prozess-CPU** – bei llama.cpp-Prozessen zusätzlich das **geladene Modell** (aus der Kommandozeile erkannt, 🦙-Symbol).
+- Ein **Service-Panel** mit **PID** und API-Status – **Laufzeit**, **Prozess-RAM** und **Prozess-CPU** stehen (wie bisher) im **Tooltip des Status-Chips**, nicht mehr als Spalten im Panel; bei llama.cpp-Prozessen zusätzlich das **geladene Modell** (aus der Kommandozeile erkannt, 🦙-Symbol).
 - **Token-Ermittlung:** Pro geladenem Modell erscheint eine eigene Zeile (🧠) mit dem **Durchsatz** (*Eingabe-Tokens x t/s – Ausgabe-Tokens y t/s*) und der kumulierten **Gesamt-Tokens**-Anzahl. llama.cpp muss dafür mit dem Parameter **`--metrics`** gestartet werden – dieser aktiviert den Prometheus-Endpunkt `/metrics`, aus dem die Werte gelesen werden. Ohne `--metrics` (oder ohne Port-Suffix am Prozesseintrag) bleibt die Token-Zeile unverändert bzw. ohne Zahlenwerte. Ruht der Server, wird der zuletzt gemessene Durchsatz weiter angezeigt (kein Absturz auf 0). Bei llama.cpp sind das **Durchschnittswerte über das Messfenster** (der Server berichtet Tokens erst beim Abschluss eines Requests, und jeder Abruf setzt sein Messfenster zurück) – der Host leitet sie aus den kumulierten Zählern `prompt_tokens_total`/`prompt_seconds_total` bzw. `tokens_predicted_total`/`tokens_predicted_seconds_total` ab, deshalb weichen sie von den Momentwerten anderer Server ab; ist nur eine der beiden Seiten messbar, wird nur diese angezeigt. Der Tooltip der API-Zeile listet die antwortenden Endpunkte; beantwortet ein llama.cpp-Server `/metrics` nicht, weist der Tooltip zusätzlich auf den fehlenden Parameter **`--metrics`** hin.
 - Ein **⚡ Inferenz aktiv**-Abzeichen, wenn ein bereiter Service mit dauerhaft hoher GPU-Auslastung (≥ 60 %) zusammenfällt.
 
@@ -766,4 +766,4 @@ Die Verschlüsselung ist für **Windows 10 und 11** optimiert. Ältere Versionen
 
 ---
 
-*Version 2.6.0 | Wake-on-LAN Manager*
+*Version 2.6.1 | Wake-on-LAN Manager*

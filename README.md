@@ -1,6 +1,6 @@
 # Wake-on-LAN Manager
 
-**Version 2.6.0 - Modern UI Edition**
+**Version 2.6.1 - Modern UI Edition**
 
 A modern GUI application (Windows · Ubuntu · macOS) for sending Wake-on-LAN magic packets to devices on your local network.
 
@@ -144,6 +144,22 @@ Settings). Build and installation details, platform decisions and known
 limitations: [docs/macos/README.md](docs/macos/README.md).
 
 ## 📝 Changelog
+
+### Version 2.6.1 - llama.cpp Token Edition (2026-11-28)
+
+> Desktop-only release (Windows · Ubuntu · macOS) — the Android and iOS WebView clients stay on 2.5.3.
+
+#### 🧠 llama.cpp throughput and total tokens stop showing 0 during long prefills
+- **The gap:** llama.cpp reports its throughput only as an average over the window between two `/metrics` scrapes, and it books the tokens when a request *finishes*. During a long prefill (262k context) no request finishes inside one poll cycle, so both gauges read 0 — the model line showed no input/output t/s and no plausible total tokens
+- **Window preserved:** `model_metrics` is now scraped *before* the other `/metrics` probes of a poll, so the activity/identity probes no longer shrink the measurement window to a few milliseconds
+- **Derived rates:** if a gauge is missing, the host derives the rate from the cumulative counters (`prompt_tokens_total`/`prompt_seconds_total`, `tokens_predicted_total`/`tokens_predicted_seconds_total`) — divided by inference seconds, not by window wall time; the total uses `tokens_predicted_total` ( `n_decode_total` counts decode calls only)
+- **Models without status:** `/v1/models` entries with no `status` field (plain route, e.g. Kolibri builds) now count as loaded, so the 🧠 line no longer disappears
+- **Dashboard:** shows whichever side is measurable on its own (`model_tps_prompt` / `model_tps_predicted`, de · en · fr · es), and the API line's tooltip points at the missing **`--metrics`** flag when a llama.cpp server does not answer `/metrics`; `protocol/SPEC.md` documents the v11 metric rules, plus tests in `tests/test_host_service_metrics.py` and `tests/test_dashboard_view.py`
+
+#### 🗑️ Redundant per-process columns dropped from the services panel
+- **What was removed:** the right-hand columns *Laufzeit · RAM · Prozess-CPU* in `ServiceRow` (plus the `#svcMetricValue` / `#svcMetricCaption` QSS rules and the now unused `modern.dashboard.svc.uptime|ram|cpu` keys in all four locales)
+- **Why:** for port-only entries (`:8080` without a process name) they could only ever show „–", and for watched processes they duplicated the service chip's tooltip (PID · running time · CPU · RAM) — the row keeps its icon, PID/API status line, model lines and the `Server · Kontext · Slots` capability line
+- **Docs:** the manual's *Beobachtete Prozesse* section now describes those values as chip tooltip content; `Bedienungsanleitung.pdf` regenerated for 2.6.1
 
 ### Version 2.6.0 - Modern UI Edition (2026-11-18)
 

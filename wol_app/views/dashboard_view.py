@@ -539,7 +539,7 @@ class ServiceChip(QLabel):
 
 
 class ServiceRow(QWidget):
-    """One row of the services panel: icon, status line, process metrics."""
+    """One row of the services panel: icon, status line, model/API info."""
 
     def __init__(self, entry: str, parent=None) -> None:
         super().__init__(parent)
@@ -585,30 +585,9 @@ class ServiceRow(QWidget):
         self._api_info.setVisible(False)
         text_col.addWidget(self._api_info)
         layout.addLayout(text_col, 1)
-
-        # Right-aligned metric columns (value over caption), like the
-        # prototype's .svc-metrics.
-        self._metric_labels: dict[str, tuple[QLabel, QLabel]] = {}
-        metrics_row = QHBoxLayout()
-        metrics_row.setSpacing(22)
-        for key in ("uptime", "ram", "cpu"):
-            col = QVBoxLayout()
-            col.setSpacing(0)
-            value = QLabel("")
-            value.setObjectName("svcMetricValue")
-            value.setAlignment(Qt.AlignmentFlag.AlignRight)
-            caption = QLabel(Translations.tr(f"modern.dashboard.svc.{key}"))
-            caption.setObjectName("svcMetricCaption")
-            caption.setAlignment(Qt.AlignmentFlag.AlignRight)
-            col.addWidget(value)
-            col.addWidget(caption)
-            self._metric_labels[key] = (value, caption)
-            metrics_row.addLayout(col)
-        # Nested layouts cannot carry an alignment; the columns are wrapped
-        # in a widget so they sit vertically centered next to the text.
-        metrics_wrap = QWidget()
-        metrics_wrap.setLayout(metrics_row)
-        layout.addWidget(metrics_wrap, 0, Qt.AlignmentFlag.AlignVCenter)
+        # No per-process metric columns (uptime/RAM/CPU): they duplicate the
+        # service chip's tooltip (tip_running) and showed only "–" for
+        # port-only entries.
 
     def update_info(self, info: dict | None, inferring: bool = False) -> None:
         if info is None:
@@ -682,19 +661,6 @@ class ServiceRow(QWidget):
         self._api_info.setText(api_line)
         self._api_info.setToolTip(_api_features_tip(info))
         self._api_info.setVisible(bool(api_line))
-
-        for key in ("uptime", "ram", "cpu"):
-            value_lbl, caption_lbl = self._metric_labels[key]
-            if not running:
-                value_lbl.setText("–")
-            elif key == "uptime":
-                value_lbl.setText(_fmt_uptime(info.get("uptime")) or "–")
-            elif key == "ram":
-                value_lbl.setText(
-                    f"{_fmt_bytes_gb(info.get('ram'))} GB")
-            else:
-                value_lbl.setText(f"{float(info.get('cpu') or 0.0):.1f} %")
-            caption_lbl.setText(Translations.tr(f"modern.dashboard.svc.{key}"))
 
         # "Inferenz aktiv" badge next to the service name (heuristic, see
         # INFERENCE_GPU_PCT - only meaningful while the service is ready).
