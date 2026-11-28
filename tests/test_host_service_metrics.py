@@ -225,6 +225,21 @@ class TestLoadedModels:
         # dots inside names preserved, real extension stripped.
         assert names == ["Qwen3.8-Flash-256k-62", "Idle-Model-1.5", "plain"]
 
+    def test_parse_api_json_without_status_counts(self):
+        # Plain llama.cpp (no model router) - and builds such as the Kolibri
+        # fork - answer /v1/models without any "status" field: everything in
+        # the list is resident, so it must not be filtered away.
+        payload = {"object": "list", "data": [
+            {"id": "Kolibri-1.1-256k", "aliases": ["Kolibri-1.1-256k"],
+             "object": "model", "owned_by": "llamacpp"},
+            {"id": "models/other.gguf"},
+        ]}
+        assert wol_host_service._models_from_api_json(payload) == [
+            "Kolibri-1.1-256k", "other"]
+        # An explicit non-resident state is still skipped.
+        assert wol_host_service._models_from_api_json(
+            {"data": [{"id": "x", "status": {"value": "unloaded"}}]}) == []
+
     def test_parse_api_json_malformed(self):
         assert wol_host_service._models_from_api_json({}) == []
         assert wol_host_service._models_from_api_json(
@@ -507,6 +522,158 @@ class TestModelThroughput:
         assert wol_host_service._fetch_model_metrics(8080, "both") == {
             "prompt_tps": 100.0, "predicted_tps": 10.0,
             "total_tokens": 55}
+
+    def test_fetch_model_metrics_predicted_counter_preferred(self, monkeypatch):
+        """tokens_predicted_total beats n_decode_total (decode CALLS only)."""
+        def fake_http(body):
+            fake_conn = mock.MagicMock()
+            fake_conn.getresponse.return_value.status = 200
+            fake_conn.getresponse.return_value.read.return_value = body
+            return fake_conn
+
+        monkeypatch.setattr(
+            wol_host_service.http.client, "HTTPConnection",
+            lambda *a, **k: fake_http(
+                b"llamacpp:prompt_tokens_total 1000\n"
+                b"llamacpp:tokens_predicted_total 8000\n"
+                b"llamacpp:n_decode_total 200\n"))
+        assert wol_host_service._fetch_model_metrics(8080, "pred") == {
+            "total_tokens": 9000}
+        # Body without the real counter -> n_decode_total keeps working
+        # (older llama.cpp releases).
+        monkeypatch.setattr(
+            wol_host_service.http.client, "HTTPConnection",
+            lambda *a, **k: fake_http(
+                b"llamacpp:prompt_tokens_total 1000\n"
+                b"llamacpp:n_decode_total 200\n"))
+        assert wol_host_service._fetch_model_metrics(8080, "old") == {
+            "total_tokens": 1200}
+
+    def test_fetch_model_metrics_derives_throughput_from_counters(
+            self, monkeypatch):
+        """Gauges stuck at 0 (llama.cpp only fills them when a request
+        FINISHES) still yield t/s - from the counter deltas instead."""
+        bodies = [
+            b"llamacpp:prompt_tokens_total 1000\n"
+            b"llamacpp:prompt_seconds_total 20\n"
+            b"llamacpp:tokens_predicted_total 500\n"
+            b"llamacpp:tokens_predicted_seconds_total 25\n",
+            b"llamacpp:prompt_tokens_total 3000\n"
+            b"llamacpp:prompt_seconds_total 30\n"
+            b"llamacpp:tokens_predicted_total 1500\n"
+            b"llamacpp:tokens_predicted_seconds_total 45\n",
+            # Nothing finished since the last scrape: counters unchanged,
+            # gauges still 0 -> the last measured rate stays on screen.
+            b"llamacpp:prompt_tokens_total 3000\n"
+            b"llamacpp:prompt_seconds_total 30\n"
+            b"llamacpp:tokens_predicted_total 1500\n"
+            b"llamacpp:tokens_predicted_seconds_total 45\n",
+            # Server restarted and reset its counters: no nonsense rate out
+            # of the negative delta, but the new run's own average is used.
+            b"llamacpp:prompt_tokens_total 10\n"
+            b"llamacpp:prompt_seconds_total 1\n"
+            b"llamacpp:tokens_predicted_total 5\n"
+            b"llamacpp:tokens_predicted_seconds_total 0.5\n",
+        ]
+
+        def next_conn(*a, **k):
+            body = bodies.pop(0)
+            fake_conn = mock.MagicMock()
+            fake_conn.getresponse.return_value.status = 200
+            fake_conn.getresponse.return_value.read.return_value = body
+            return fake_conn
+
+        monkeypatch.setattr(wol_host_service.http.client, "HTTPConnection",
+                            next_conn)
+        # 1) First reading: average over everything the server did so far,
+        #    so the dashboard has a number without waiting for a completion.
+        assert wol_host_service._fetch_model_metrics(8080, "derive") == {
+            "prompt_tps": 50.0, "predicted_tps": 20.0,
+            "total_tokens": 1500}
+        # 2) 2000 prompt tokens in 10 *inference* seconds, 1000 decoded
+        #    tokens in 20 seconds - idle time and the poll period are not
+        #    part of the divisor.
+        assert wol_host_service._fetch_model_metrics(8080, "derive") == {
+            "prompt_tps": 200.0, "predicted_tps": 50.0,
+            "total_tokens": 4500}
+        # 3) Quiet window: latched rates survive.
+        assert wol_host_service._fetch_model_metrics(8080, "derive") == {
+            "prompt_tps": 200.0, "predicted_tps": 50.0,
+            "total_tokens": 4500}
+        # 4) Reset counters: fresh average, fresh total.
+        assert wol_host_service._fetch_model_metrics(8080, "derive") == {
+            "prompt_tps": 10.0, "predicted_tps": 10.0,
+            "total_tokens": 15}
+
+    def test_fetch_model_metrics_derives_prompt_rate_only(self, monkeypatch):
+        """One-sided measurement is fine: a decode-only window leaves the
+        latched prefill rate alone instead of zeroing it."""
+        def fake_http(body):
+            fake_conn = mock.MagicMock()
+            fake_conn.getresponse.return_value.status = 200
+            fake_conn.getresponse.return_value.read.return_value = body
+            return fake_conn
+
+        # Older llama.cpp: no prompt_seconds_total -> nothing to derive, the
+        # gauge pair is all there is.
+        monkeypatch.setattr(
+            wol_host_service.http.client, "HTTPConnection",
+            lambda *a, **k: fake_http(
+                b"llamacpp:prompt_tokens_total 1000\n"
+                b"llamacpp:tokens_predicted_total 500\n"
+                b"llamacpp:tokens_predicted_seconds_total 25\n"))
+        assert wol_host_service._fetch_model_metrics(8080, "oneside") == {
+            "predicted_tps": 20.0, "total_tokens": 1500}
+
+    def test_throughput_scrape_runs_before_other_metrics_probes(self,
+                                                                monkeypatch):
+        """llama.cpp resets its gauge bucket on EVERY /metrics scrape, so the
+        throughput read must come first in a poll - the activity probe and
+        the identity probe would otherwise leave it a millisecond window."""
+        order: list = []
+        proc = mock.MagicMock()
+        proc.info = {"pid": 1, "name": "llama-server.exe"}
+        proc.cpu_percent.return_value = 0.0
+        proc.memory_info.return_value = mock.MagicMock(rss=1)
+        proc.create_time.return_value = 0
+        proc.cmdline.return_value = ["llama-server.exe"]
+        fake_psutil = mock.MagicMock()
+        fake_psutil.process_iter.return_value = [proc]
+        monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+        monkeypatch.setattr(wol_host_service, "_check_port_loopback",
+                            lambda port: True)
+
+        def models(port, api_key=""):
+            order.append("models")
+            return ["M"], True
+
+        def tps(port, model, api_key=""):
+            order.append("throughput")
+            return {"prompt_tps": 100.0, "predicted_tps": 10.0}
+
+        def activity(port, api_key=""):
+            order.append("activity")
+            return 0
+
+        def probe(port, api_up=False, api_key=""):
+            order.append("probe")
+            return {"api_kind": "llama.cpp"}
+
+        monkeypatch.setattr(wol_host_service, "_fetch_models_and_up", models)
+        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics", tps)
+        monkeypatch.setattr(wol_host_service, "_fetch_api_activity", activity)
+        monkeypatch.setattr(wol_host_service, "_probe_api_identity", probe)
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert order.index("throughput") < order.index("activity")
+        assert order.index("throughput") < order.index("probe")
+        assert info["model_metrics"] == {"M": {"prompt_tps": 100.0,
+                                              "predicted_tps": 10.0}}
+        assert info["requests_active"] == 0
 
     def test_fetch_model_metrics_vllm_naming(self, monkeypatch):
         """strata:live_* throughputs + vllm: token counters (live Strata body)."""

@@ -152,9 +152,9 @@ def _model_tps_suffix(info: dict, model_name: str) -> str:
     endpoint and renders the parts that are available, joined by " · ":
 
     * ``prompt_tps``/``predicted_tps`` (tokens/s) → the input/output
-      throughput phrase (only when both are finite numbers);
+      throughput phrase, for whichever side(s) the server measured;
     * ``total_tokens`` (``llamacpp:prompt_tokens_total`` +
-      ``llamacpp:n_decode_total``, grows continuously) → the localized
+      ``llamacpp:tokens_predicted_total``, grows continuously) → the localized
       "Total Tokens" phrase (only when a positive number).
 
     The host latches the last non-zero throughput reading, so an idle
@@ -170,15 +170,35 @@ def _model_tps_suffix(info: dict, model_name: str) -> str:
     if not isinstance(entry, dict):
         return ""
     parts: list[str] = []
-    try:
-        prompt = float(entry.get("prompt_tps"))
-        predicted = float(entry.get("predicted_tps"))
-    except (TypeError, ValueError):
-        prompt = predicted = math.nan
+
+    def _tps_value(key: str) -> float:
+        try:
+            return float(entry.get(key))
+        except (TypeError, ValueError):
+            return math.nan
+
+    prompt = _tps_value("prompt_tps")
+    predicted = _tps_value("predicted_tps")
     if math.isfinite(prompt) and math.isfinite(predicted):
         parts.append(Translations.tr(
             "modern.dashboard.svc.model_tps",
             prompt=f"{prompt:.2f}", predicted=f"{predicted:.2f}"))
+    else:
+        # llama.cpp measures the two gauges independently - a window with
+        # only prefill work leaves predicted_tokens_seconds at 0 (and the
+        # other way round while it just decodes). Show the side that IS
+        # measurable instead of dropping the whole throughput phrase.
+        singles: list[str] = []
+        if math.isfinite(prompt):
+            singles.append(Translations.tr(
+                "modern.dashboard.svc.model_tps_prompt",
+                prompt=f"{prompt:.2f}"))
+        if math.isfinite(predicted):
+            singles.append(Translations.tr(
+                "modern.dashboard.svc.model_tps_predicted",
+                predicted=f"{predicted:.2f}"))
+        if singles:
+            parts.append(" - ".join(singles))
     try:
         total = float(entry.get("total_tokens"))
     except (TypeError, ValueError):
@@ -225,12 +245,21 @@ def _api_info_line(info: dict) -> str:
 
 
 def _api_features_tip(info: dict) -> str:
-    """Tooltip listing the answered API endpoints (host v7), "" if none."""
+    """Tooltip listing the answered API endpoints (host v7), "" if none.
+
+    A llama.cpp-class server whose ``/metrics`` stays silent (started without
+    ``--metrics``) can never report token throughput, so the tooltip says so
+    explicitly instead of leaving the missing numbers unexplained.
+    """
     features = info.get("api_features")
     if not isinstance(features, list) or not features:
         return ""
-    return Translations.tr("modern.dashboard.svc.tip_features",
-                           features=", ".join(str(f) for f in features))
+    tip = Translations.tr("modern.dashboard.svc.tip_features",
+                          features=", ".join(str(f) for f in features))
+    if (str(info.get("api_kind") or "") == "llama.cpp"
+            and "metrics" not in features):
+        tip += "\n" + Translations.tr("modern.dashboard.svc.tip_metrics_off")
+    return tip
 
 
 def _fmt_int_grouped(value: int) -> str:

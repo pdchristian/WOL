@@ -225,7 +225,10 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
   wenn die Quelle sie nicht liefert.
 * `models` (string-Array, max 16): **nur wenn `api_port_open`** — OpenAI-API
   `GET /v1/models`; Alias bevorzugt, sonst Datei-Stem; Resident = Status
-  `loaded` **oder** `sleeping` (llama-swap hält Idle-Modelle im RAM).
+  `loaded` **oder** `sleeping` (llama-swap hält Idle-Modelle im RAM); ein
+  Eintrag **ohne** `status`-Feld zählt ebenfalls, weil die einfache
+  `/v1/models`-Route (ohne Model-Router, z. B. Kolibri-Build) das Feld
+  gar nicht sendet und dort alles Geladene aufgelistet ist.
   Jeder Fehler ⇒ Feld schlicht nicht vorhanden (argv-`model` bleibt Fallback).
 * `model_metrics` (object, **v5**): **nur wenn `api_port_open` und mindestens
   ein Modell messbar** — pro geladenem Modell (Key = Anzeigename aus `models`)
@@ -234,7 +237,8 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
   von `GET /metrics?model=<name>`:
   * **Prometheus-Text** (llama.cpp): Gauges `llamacpp:prompt_tokens_seconds`
     / `llamacpp:predicted_tokens_seconds`; `total_tokens` =
-    `llamacpp:prompt_tokens_total` + `llamacpp:n_decode_total`.
+    `llamacpp:prompt_tokens_total` + `llamacpp:tokens_predicted_total`
+    (ältere llama.cpp-Releases: `n_decode_total`, das nur decode-Aufrufe zählt).
   * **JSON** (andere OpenAI-Server, z. B. Strata, **v7**): gemappt auf
     dieselben Keys — `predicted_tps` ← `live.tok_s`, `prompt_tps` ←
     `live.prefill_tok_s_mean`, `total_tokens` ← `totals.prompt_tokens` +
@@ -244,13 +248,28 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
   statt 0 zu melden. `total_tokens` waechst kontinuierlich und wird frisch
   uebernommen (nur wenn > 0). Einzelne Keys fehlen, wenn nur ein Wert lesbar
   war (NaN/Inf = nicht messbar); kein Feld, wenn gar nichts messbar war
-  (Dashboard zeigt dann die Modell-Zeile ohne t/s).
+  (Dashboard zeigt dann die Modell-Zeile ohne t/s). Der Host liest den
+  Durchsatz **vor** den uebrigen `/metrics`-Scrapes eines Polls: llama.cpp
+  mittelt diese Gauges ueber das Fenster zwischen zwei Scrapes und *jeder*
+  Scrape setzt das Fenster zurueck — der Durchsatz-Scrape zuletzt haette nur
+  wenige Millisekunden Messfenster (Wert 0, t/s fiele dauerhaft weg). Bleibt
+  ein Gauge bei 0, rechnet der Host die Rate aus den kumulierten Zaehlern:
+  Delta `prompt_tokens_total` / Delta `prompt_seconds_total` (Input) bzw.
+  `tokens_predicted_total` / `tokens_predicted_seconds_total` (Output) gegen
+  ueber dem letzten Messwert — geteilt durch die *Inferenz-Sekunden*, nicht
+  durch die Wanderzeit, damit Leerlauf und Poll-Periode das Ergebnis nicht
+  verfaelschen. Die erste Abfrage eines (Port, Modells) — und jede nach einem
+  Server-Neustart, der die Zaehler zuruecksetzte — nutzt den Durchschnitt
+  ueber alles bisherige, damit nicht erst auf den ersten abgeschlossenen
+  Request gewartet werden muss. Ein Fenster ohne abgeschlossenen Request
+  liefert dagegen nichts Neues (0/0), der latched Wert bleibt stehen.
 * `requests_active` (int ≥ 0, **v9**): **nur wenn `api_port_open` und
   `/metrics` lesbar** — wie viele Inferenz-Requests der Server **gerade
   jetzt** verarbeitet. Frisch gelesen (im Gegensatz zu den latched
   Durchsatz-Gauges), daher verlaessliches "Job laeuft"-Signal fuer die
   Geraeliste. Ein einziges `GET /metrics` (ohne model-Filter) pro Poll,
-  parallel zur Modell-Liste:
+  parallel ueber alle Ports, aber **nach** dem Durchsatz-Scrape (siehe
+  `model_metrics` — sonst frisst dieser Scrape das Messfenster):
   * **Prometheus-Text** (llama.cpp): `llamacpp:requests_processing` +
     `llamacpp:requests_deferred` (Summe; beide Gauges melden die echte
     aktuelle Slot-/Queue-Anzahl, kein Latching). Fehlen diese beiden Namen,
@@ -387,7 +406,7 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 | 2 | `metrics`, `run_batch` | Dashboard ausblenden |
 | 3 | `watch` → `processes` | Dienste-Panel ausblenden |
 | 4 | `models` pro Watch-Eintrag | argv-`model`-Fallback zeigen |
-| 5 | `model_metrics` pro Watch-Eintrag (`prompt_tps`/`predicted_tps` latchen zuletzt gueltige Werte; `total_tokens` = `prompt_tokens_total` + `n_decode_total`) | Modell-Zeile ohne t/s anzeigen |
+| 5 | `model_metrics` pro Watch-Eintrag (`prompt_tps`/`predicted_tps` latchen zuletzt gueltige Werte; `total_tokens` = `prompt_tokens_total` + `tokens_predicted_total`, aeltere Releases: `n_decode_total`) | Modell-Zeile ohne t/s anzeigen |
 | 6 | Anti-Replay `ts`/`nonce` auf `shutdown`/`reboot`/`run_batch` (§4.3/§4.4); Auth-Throttling mit `retry_after` (§3); Audit-Log; Firewall-Quellscope | Requests ohne `ts`/`nonce` senden (Host-Accept solange `require_replay` aus); `retry_after` ignorieren |
 | 7 | Port-only-Watch-Einträge (`:8080`/`8080`), Port-Probe ohne Prozess-Treffer; `api_up`/`api_kind`/`api_features`/`api_info` pro Watch-Eintrag; JSON-`/metrics`-Mapping (nicht-llama.cpp-Server) | Port-only-Einträge zeigen nichts an; Namens-Watch funktioniert wie bei v3–v5; neue Felder ignorieren |
 | 8 | `os` auf `status` (auth-frei) und `metrics` — Plattform des Hosts (§4.1) | Plattform aus TTL/Fingerprint-Heuristik schätzen oder Spalte leer lassen |

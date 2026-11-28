@@ -380,7 +380,8 @@ class TestWatchedProcesses:
         assert texts == ["🧠 Qwen3.8-Flash-256k-62"]
 
     def test_model_tps_suffix_ignores_bad_values(self):
-        """Non-numeric / non-finite / missing values never produce a suffix."""
+        """Non-numeric / non-finite values never produce a phrase for
+        themselves; a usable other side still renders."""
         from wol_app.views.dashboard_view import _model_tps_suffix
         good = {"model_metrics": {"m": {"prompt_tps": 1.5,
                                         "predicted_tps": 2.5}}}
@@ -389,12 +390,12 @@ class TestWatchedProcesses:
         assert _model_tps_suffix(good, "other") == ""
         assert _model_tps_suffix(
             {"model_metrics": {"m": {"prompt_tps": "x",
-                                     "predicted_tps": 1}}}, "m") == ""
+                                     "predicted_tps": "y"}}}, "m") == ""
         assert _model_tps_suffix(
             {"model_metrics": {"m": {"prompt_tps": float("nan"),
-                                     "predicted_tps": 1}}}, "m") == ""
-        assert _model_tps_suffix(
-            {"model_metrics": {"m": {"prompt_tps": 1}}}, "m") == ""
+                                     "predicted_tps": float("nan")}}},
+            "m") == ""
+        assert _model_tps_suffix({"model_metrics": {"m": {}}}, "m") == ""
 
     def test_model_tps_suffix_total_tokens(self):
         """total_tokens renders as its own part; t/s part is independent."""
@@ -416,6 +417,42 @@ class TestWatchedProcesses:
             {"model_metrics": {"m": {"total_tokens": 0}}}, "m") == ""
         assert _model_tps_suffix(
             {"model_metrics": {"m": {"total_tokens": "x"}}}, "m") == ""
+
+    def test_api_features_tip_hints_missing_metrics(self):
+        """llama.cpp answering no /metrics (no --metrics flag) gets a hint."""
+        from wol_app.views.dashboard_view import _api_features_tip
+        tip_missing = _api_features_tip(
+            {"api_kind": "llama.cpp",
+             "api_features": ["models", "health", "props"]})
+        assert "metrics" in tip_missing
+        # The hint is its own tooltip line and names the flag to add.
+        assert "--metrics" in tip_missing.splitlines()[-1]
+        # With a working /metrics the plain endpoint list stays alone.
+        tip_ok = _api_features_tip(
+            {"api_kind": "llama.cpp",
+             "api_features": ["models", "health", "props", "metrics"]})
+        assert len(tip_ok.splitlines()) == 1 and "--metrics" not in tip_ok
+        # Nothing measurable said: no features, or a non-llama server
+        # (plain vLLM has no such flag) -> no hint.
+        assert _api_features_tip({}) == ""
+        assert _api_features_tip({"api_kind": "llama.cpp"}) == ""
+        assert len(_api_features_tip(
+            {"api_kind": "openai",
+             "api_features": ["models", "health"]}).splitlines()) == 1
+
+    def test_model_tps_suffix_single_side(self):
+        """llama.cpp can measure one side only (prefill window) - show it."""
+        from wol_app.views.dashboard_view import _model_tps_suffix
+        prompt_only = _model_tps_suffix(
+            {"model_metrics": {"m": {"prompt_tps": 204.099}}}, "m")
+        assert "204.10 t/s" in prompt_only
+        assert _model_tps_suffix(
+            {"model_metrics": {"m": {"predicted_tps": 12.5}}}, "m"
+        ).endswith("12.50 t/s")
+        # Neither side measurable -> no throughput phrase at all (the
+        # total_tokens part is handled independently).
+        assert _model_tps_suffix(
+            {"model_metrics": {"m": {"prompt_tps": None}}}, "m") == ""
 
     def test_row_falls_back_to_argv_model(self, qapp, tmp_path, monkeypatch):
         """Hosts without "models" (v3) keep showing the argv-derived name;

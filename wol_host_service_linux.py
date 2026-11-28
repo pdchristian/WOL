@@ -789,10 +789,13 @@ def _models_from_api_json(payload: dict) -> list:
     (llama-server reports ``status`` as an object: ``{"value": "loaded",
     ...}``; some builds use a plain string). ``sleeping`` is included because
     llama-swap-style servers keep idle-but-resident models in RAM - they are
-    still "geladen" and can answer immediately. The display name is the
-    ``alias`` when the server was started with one, else the file name of
-    ``id`` (dots preserved). Returns a de-duplicated, capped list; never
-    raises on malformed input.
+    still "geladen" and can answer immediately. A ``status``-less entry counts
+    too: the plain single-model ``/v1/models`` route (llama.cpp without the
+    model router, forks such as Aleph-Alpha's Kolibri build) lists only what
+    is actually loaded and omits the field entirely, so an absent state means
+    resident rather than unknown. The display name is the ``alias`` when the
+    server was started with one, else the ``id`` file stem (dots preserved).
+    Returns a de-duplicated, capped list; never raises on malformed input.
     """
     data = payload.get("data")
     if not isinstance(data, list):
@@ -802,11 +805,13 @@ def _models_from_api_json(payload: dict) -> list:
         if not isinstance(item, dict):
             continue
         status = item.get("status")
-        if isinstance(status, dict):
+        if status is None:
+            state = ""
+        elif isinstance(status, dict):
             state = str(status.get("value", "")).lower()
         else:
             state = str(status or "").lower()
-        if state not in ("loaded", "sleeping"):
+        if state and state not in ("loaded", "sleeping"):
             continue
         name = _model_display_name(
             str(item.get("alias") or "").strip()
@@ -863,6 +868,23 @@ _PREDICTED_TPS_RE = re.compile(
 # server runs (reset only on restart), unlike the throughput gauges.
 _PROMPT_TOKENS_TOTAL_RE = re.compile(
     r"^llamacpp:prompt_tokens_total(?:\s*\{[^}]*\})?\s+"
+    r"([-+0-9.eE]+|NaN|[+-]Inf)\s*$", re.MULTILINE)
+# llama.cpp calls the generated-token counter tokens_predicted_total;
+# n_decode_total (the fallback for older releases) counts llama_decode()
+# CALLS instead, so it badly under-counts a busy server.
+_PREDICTED_TOKENS_TOTAL_RE = re.compile(
+    r"^llamacpp:tokens_predicted_total(?:\s*\{[^}]*\})?\s+"
+    r"([-+0-9.eE]+|NaN|[+-]Inf)\s*$", re.MULTILINE)
+# Inference seconds spent on those tokens (llama.cpp b102+). Paired with the
+# token counters above they give a throughput llama.cpp's own gauges often
+# cannot: every /metrics scrape starts a fresh gauge bucket, and a request
+# only contributes its tokens when it FINISHES - so while a big prefill is
+# still running the gauges read 0 although these counters keep growing.
+_PROMPT_SECONDS_TOTAL_RE = re.compile(
+    r"^llamacpp:prompt_seconds_total(?:\s*\{[^}]*\})?\s+"
+    r"([-+0-9.eE]+|NaN|[+-]Inf)\s*$", re.MULTILINE)
+_PREDICTED_SECONDS_TOTAL_RE = re.compile(
+    r"^llamacpp:tokens_predicted_seconds_total(?:\s*\{[^}]*\})?\s+"
     r"([-+0-9.eE]+|NaN|[+-]Inf)\s*$", re.MULTILINE)
 _N_DECODE_TOTAL_RE = re.compile(
     r"^llamacpp:n_decode_total(?:\s*\{[^}]*\})?\s+"
@@ -933,6 +955,48 @@ def _parse_prometheus_gauge(text: str,
     return value
 
 
+# Last cumulative counter pair per (port, model) and metric, used to derive
+# throughput from counters that never reset (see _derive_model_tps_locked).
+_METRIC_RATE_ANCHOR: dict[tuple[int, str], dict[str, tuple]] = {}
+
+
+def _lifetime_tps(pair: tuple) -> "float | None":
+    """Rate of the whole measurement span *pair* ``(tokens, seconds)``."""
+    tokens, seconds = pair
+    if tokens > 0 and seconds > 0:
+        return round(tokens / seconds, 3)
+    return None
+
+
+def _derive_model_tps_locked(name: str, key: tuple,
+                             pair: tuple) -> "float | None":
+    """Tokens/s from two monotonically growing counters (call under the
+    ``_MODEL_TPS_CACHE_LOCK``).
+
+    *pair* is the current ``(tokens, inference_seconds)`` reading of e.g.
+    ``llamacpp:prompt_tokens_total`` / ``llamacpp:prompt_seconds_total``.
+    Dividing the token delta by the *inference-seconds* delta (not by wall
+    clock) keeps idle time and the poll period out of the result, so the
+    number is the server's real processing speed - and a poll window in
+    which the server finished no request yields 0/0, i.e. no value at all
+    instead of a too-low one (the latch keeps the last one). The first
+    reading of a (port, model) - and any reading after the counters were
+    reset by a server restart - falls back to the average over everything
+    the server has done so far, so the dashboard has a plausible number
+    immediately instead of waiting for the first completed request.
+    """
+    anchors = _METRIC_RATE_ANCHOR.setdefault(key, {})
+    prev = anchors.get(name)
+    anchors[name] = pair
+    if prev is None or pair[0] < prev[0] or pair[1] < prev[1]:
+        return _lifetime_tps(pair)
+    d_tokens = pair[0] - prev[0]
+    d_seconds = pair[1] - prev[1]
+    if d_tokens > 0 and d_seconds > 0:
+        return round(d_tokens / d_seconds, 3)
+    return None
+
+
 # JSON /metrics bodies (protocol v7): OpenAI servers that are NOT llama.cpp
 # answer /metrics with JSON instead of Prometheus text (verified live on
 # Strata 0.1.x). The candidate paths below map such a body onto the same
@@ -1000,7 +1064,8 @@ def _fetch_model_metrics(port: int, model_name: str,
 
     * **Prometheus text** (llama.cpp): the ``llamacpp:prompt_tokens_seconds``
       / ``llamacpp:predicted_tokens_seconds`` gauges plus the cumulative
-      counters ``llamacpp:prompt_tokens_total`` + ``llamacpp:n_decode_total``.
+      counters ``llamacpp:prompt_tokens_total`` +
+      ``llamacpp:tokens_predicted_total`` (older releases: ``n_decode_total``).
       When those names are absent the equivalent vLLM-era names are used:
       ``strata:live_prefill_tok_s_mean`` / ``strata:live_tok_s`` for the two
       throughputs and ``vllm:prompt_tokens_total`` +
@@ -1014,6 +1079,11 @@ def _fetch_model_metrics(port: int, model_name: str,
     reading never overwrites the latched last valid value
     (``_MODEL_TPS_CACHE``), it is just re-sent. ``total_tokens`` grows
     continuously.
+    When a llama.cpp gauge reads 0, the rate is recomputed from the
+    cumulative counters instead (:func:`_derive_model_tps_locked`) - those
+    gauges only cover the few moments since the previous ``/metrics`` scrape
+    and stay 0 while a long request is still running, which used to leave
+    such servers without any t/s figure at all.
     ``None`` when nothing is known at all - servers without /metrics,
     timeouts, non-200 and non-numeric values all degrade quietly so the
     dashboard shows the plain model line without a suffix.
@@ -1028,6 +1098,7 @@ def _fetch_model_metrics(port: int, model_name: str,
     if status != 200 or not text:
         return None
     fresh: dict = {}
+    derived: dict = {}
     total: "float | None" = None
     if text.lstrip()[:1] == "{":
         parsed = _parse_json_metrics(text)
@@ -1040,26 +1111,49 @@ def _fetch_model_metrics(port: int, model_name: str,
         predicted = _parse_prometheus_gauge(text, _PREDICTED_TPS_RE)
         if predicted is None:
             predicted = _parse_prometheus_gauge(text, _STRATA_TOK_S_RE)
-        counter_values = [
-            _parse_prometheus_gauge(text, _PROMPT_TOKENS_TOTAL_RE),
-            _parse_prometheus_gauge(text, _N_DECODE_TOTAL_RE)]
-        if all(v is None for v in counter_values):
-            counter_values = [
-                _parse_prometheus_gauge(text, _VLLM_PROMPT_TOKENS_RE),
-                _parse_prometheus_gauge(text, _VLLM_GENERATION_TOKENS_RE)]
-        counters = [v for v in counter_values if v is not None]
+        prompt_total = _parse_prometheus_gauge(text, _PROMPT_TOKENS_TOTAL_RE)
+        pred_tokens = _parse_prometheus_gauge(text, _PREDICTED_TOKENS_TOTAL_RE)
+        n_decode = _parse_prometheus_gauge(text, _N_DECODE_TOTAL_RE)
+        if (prompt_total is None and pred_tokens is None
+                and n_decode is None):
+            prompt_total = _parse_prometheus_gauge(
+                text, _VLLM_PROMPT_TOKENS_RE)
+            pred_tokens = _parse_prometheus_gauge(
+                text, _VLLM_GENERATION_TOKENS_RE)
+        token_pair = (prompt_total,
+                      pred_tokens if pred_tokens is not None else n_decode)
+        counters = [v for v in token_pair if v is not None]
         total = sum(counters) if counters else None
         if prompt is not None and prompt > 0:
             fresh["prompt_tps"] = prompt
         if predicted is not None and predicted > 0:
             fresh["predicted_tps"] = predicted
+        # Counter-derived fallback for whichever throughput the gauges could
+        # not measure. llama.cpp resets its gauge bucket on EVERY scrape and
+        # folds a request's tokens in only when that request FINISHES, so a
+        # server busy with long 262k-token prefills reads 0 in both gauges at
+        # poll time - permanently. The cumulative counters do not lie.
+        if "prompt_tps" not in fresh and prompt_total is not None:
+            seconds = _parse_prometheus_gauge(text, _PROMPT_SECONDS_TOTAL_RE)
+            if seconds is not None:
+                derived["prompt_tps"] = (prompt_total, seconds)
+        if "predicted_tps" not in fresh and pred_tokens is not None:
+            seconds = _parse_prometheus_gauge(
+                text, _PREDICTED_SECONDS_TOTAL_RE)
+            if seconds is not None:
+                derived["predicted_tps"] = (pred_tokens, seconds)
     result: dict = {}
     with _MODEL_TPS_CACHE_LOCK:
         key = (port, model_name)
+        for name, pair in derived.items():
+            rate = _derive_model_tps_locked(name, key, pair)
+            if rate is not None:
+                fresh[name] = rate
         if fresh:
             if (len(_MODEL_TPS_CACHE) > 256
                     and key not in _MODEL_TPS_CACHE):
                 _MODEL_TPS_CACHE.clear()
+                _METRIC_RATE_ANCHOR.clear()
             _MODEL_TPS_CACHE[key] = {**_MODEL_TPS_CACHE.get(key, {}),
                                      **fresh}
         result.update(_MODEL_TPS_CACHE.get(key, {}))
@@ -1376,11 +1470,6 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
             with ThreadPoolExecutor(max_workers=len(ready)) as pool:
                 model_futures = {pool.submit(_fetch_models_and_up, p, api_key): e
                                  for e, p in ready}
-                # v9: the "inference running right now" probe runs in the
-                # SAME pool as the model list - one extra loopback GET per
-                # open port, never a serial round-trip on top.
-                activity_futures = {pool.submit(_fetch_api_activity, p, api_key): e
-                                    for e, p in ready}
                 for fut in model_futures:
                     try:
                         names, api_up = fut.result()
@@ -1391,32 +1480,6 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
                         entry["models"] = names
                     if api_up:
                         entry["api_up"] = True
-                for fut in activity_futures:
-                    try:
-                        active = fut.result()
-                    except Exception:
-                        active = None
-                    if active is not None:
-                        activity_futures[fut]["requests_active"] = int(active)
-            # Capability probe (protocol v7): which endpoints answer, what
-            # the server is, and the display extras. TTL-cached per port
-            # (WATCH_PROBE_TTL_S) so the identity probes run at most every
-            # ~10 s even though the dashboard polls every 2-3 s.
-            for entry_result, port in ready:
-                try:
-                    probe = _probe_api_identity(
-                        port, bool(entry_result.get("api_up")), api_key)
-                except Exception:
-                    probe = {}
-                kind = probe.get("api_kind")
-                if kind:
-                    entry_result["api_kind"] = kind
-                features = (["models"] if entry_result.get("api_up") else [])
-                features += probe.get("api_features_extra", [])
-                if features:
-                    entry_result["api_features"] = features
-                if probe.get("api_info"):
-                    entry_result["api_info"] = probe["api_info"]
             # On top of the model list, read the prompt/generation
             # throughput per model from the server's /metrics endpoint
             # (GET /metrics?model=<name>, protocol v5 "model_metrics"; v7
@@ -1424,6 +1487,15 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
             # request per loaded model, run in parallel with a bounded
             # worker count; a model whose metrics cannot be read is simply
             # absent from the map (the dashboard omits its t/s suffix).
+            #
+            # Order matters for llama.cpp: its /metrics gauges are averages
+            # over the window between two scrapes, and EVERY scrape resets
+            # that bucket (server_task_result_metrics::reset_bucket). The
+            # activity probe below and the capability probe after it each
+            # scrape /metrics too, so reading the throughput first keeps its
+            # measurement window = one whole poll cycle. Scraping it last
+            # would leave it a window of a few milliseconds - the gauges
+            # then report 0 and the t/s suffix never appears.
             tps_tasks: list[tuple[dict, int, str]] = []
             for entry_result, port in ready:
                 for model in entry_result.get("models", []):
@@ -1445,6 +1517,42 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
                             tps_entry, tps_model = tps_futures[fut]
                             tps_entry.setdefault(
                                 "model_metrics", {})[tps_model] = metrics
+            # v9: the "inference running right now" probe - one extra loopback
+            # GET per open port, parallel across ports. Runs after the
+            # throughput scrape (see the bucket note above); its own gauges
+            # (requests_processing/deferred) are instantaneous, so the order
+            # costs them nothing.
+            with ThreadPoolExecutor(max_workers=len(ready)) as pool:
+                activity_futures = {pool.submit(_fetch_api_activity, p, api_key): e
+                                    for e, p in ready}
+                for fut in activity_futures:
+                    try:
+                        active = fut.result()
+                    except Exception:
+                        active = None
+                    if active is not None:
+                        activity_futures[fut]["requests_active"] = int(active)
+            # Capability probe (protocol v7): which endpoints answer, what
+            # the server is, and the display extras. TTL-cached per port
+            # (WATCH_PROBE_TTL_S) so the identity probes run at most every
+            # ~10 s even though the dashboard polls every 2-3 s. Last, for
+            # the same bucket-reset reason: when its cache expires it scrapes
+            # /metrics as well.
+            for entry_result, port in ready:
+                try:
+                    probe = _probe_api_identity(
+                        port, bool(entry_result.get("api_up")), api_key)
+                except Exception:
+                    probe = {}
+                kind = probe.get("api_kind")
+                if kind:
+                    entry_result["api_kind"] = kind
+                features = (["models"] if entry_result.get("api_up") else [])
+                features += probe.get("api_features_extra", [])
+                if features:
+                    entry_result["api_features"] = features
+                if probe.get("api_info"):
+                    entry_result["api_info"] = probe["api_info"]
     return result
 
 
