@@ -3,6 +3,8 @@
 import os
 import json
 import contextlib
+import ssl
+import sys
 from urllib.error import HTTPError, URLError
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -173,3 +175,96 @@ class TestCheckForUpdatesSync:
     def test_malformed_payload_returns_none(self, monkeypatch):
         monkeypatch.setattr(updater, "urlopen", _fake_urlopen_releasing(b"not json"))
         assert updater.check_for_updates_sync("2.5.2") is None
+
+
+class _FakeSSLContext:
+    """SSLContext-Stellvertreter: zeichnet load_verify_locations-Aufrufe auf."""
+
+    def __init__(self, anchors):
+        self._anchors = anchors
+        self.loaded: list[dict] = []
+
+    def get_ca_certs(self):
+        return self._anchors
+
+    def load_verify_locations(self, **kwargs):
+        self.loaded.append(kwargs)
+
+
+class TestBuildSslContext:
+    """macOS: der python.org-framework-Build hat ein leeres OpenSSL-CA-Verzeichnis.
+
+    Windows (Systemzertifikate) und Ubuntu (system-ca-certs) liefern immer Anker,
+    dort scheiterte der Update-Check nie — auf macOS dagegen mit
+    ``CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate``.
+    """
+
+    def test_empty_store_falls_back_to_certifi(self, monkeypatch):
+        fake = _FakeSSLContext(anchors=[])
+        monkeypatch.setattr(updater.ssl, "create_default_context", lambda: fake)
+        result = updater.build_ssl_context()
+        assert result is fake
+        assert len(fake.loaded) == 1
+        assert fake.loaded[0]["cafile"].endswith("cacert.pem")
+        assert os.path.isfile(fake.loaded[0]["cafile"])
+
+    def test_platform_store_is_left_alone(self, monkeypatch):
+        fake = _FakeSSLContext(anchors=[{"subject": ()}])
+        monkeypatch.setattr(updater.ssl, "create_default_context", lambda: fake)
+        # certifi ist in diesem Fall überflüssig und darf nicht geladen werden.
+        monkeypatch.setitem(sys.modules, "certifi", None)
+        assert updater.build_ssl_context() is fake
+        assert fake.loaded == []
+
+    def test_missing_certifi_does_not_raise(self, monkeypatch):
+        fake = _FakeSSLContext(anchors=[])
+        monkeypatch.setattr(updater.ssl, "create_default_context", lambda: fake)
+        monkeypatch.setitem(sys.modules, "certifi", None)
+        # Ohne Anker und ohne certifi: regulärer Fehlerpfad statt Absturz.
+        assert updater.build_ssl_context() is fake
+        assert fake.loaded == []
+
+
+class TestSslContextIsUsed:
+    def test_sync_check_passes_context_to_urlopen(self, monkeypatch):
+        seen = {}
+
+        @contextlib.contextmanager
+        def _fake(req, *args, **kwargs):
+            seen.update(kwargs)
+
+            class _Resp:
+                def read(self):
+                    return json.dumps({"tag_name": "v2.6.0"}).encode("utf-8")
+
+            yield _Resp()
+
+        monkeypatch.setattr(updater, "urlopen", _fake)
+        assert updater.check_for_updates_sync("2.5.4") is not None
+        assert isinstance(seen.get("context"), ssl.SSLContext)
+
+    def test_download_worker_passes_context_to_urlopen(self, monkeypatch):
+        seen = {}
+        temp_paths = []
+
+        @contextlib.contextmanager
+        def _fake(req, *args, **kwargs):
+            seen.update(kwargs)
+
+            class _Resp:
+                headers = {}
+
+                def read(self, size=-1):
+                    return b""
+
+            yield _Resp()
+
+        monkeypatch.setattr(updater, "urlopen", _fake)
+        worker = updater.DownloadWorker("https://example.invalid/app.dmg")
+        worker.finished.connect(temp_paths.append)
+        worker.run()
+        try:
+            assert isinstance(seen.get("context"), ssl.SSLContext)
+        finally:
+            for path in temp_paths:
+                os.remove(path)

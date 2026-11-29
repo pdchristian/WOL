@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .translations import Translations
+from .updater import build_ssl_context
 
 
 def _installer_suffix() -> str:
@@ -201,7 +202,8 @@ class UpdateAvailableDialog(QDialog):
             try:
                 from urllib.request import Request, urlopen
                 req = Request(url, headers={"User-Agent": "Wake-on-LAN-Manager"})
-                with urlopen(req, timeout=60) as response:
+                with urlopen(req, timeout=60,
+                             context=build_ssl_context()) as response:
                     total = int(response.headers.get("Content-Length", 0))
                     downloaded = 0
 
