@@ -31,19 +31,25 @@ from wol_app.utils import (
 # Lightweight file-based logger so security-relevant failures are never
 # silently swallowed. Writes to ~/.wol_app/app.log alongside config.json.
 _logger = logging.getLogger("wol_app.config")
-if not _logger.handlers:
-    _logger.setLevel(logging.INFO)
+# Attach the file handler to the package-wide "wol_app" logger, not just
+# "wol_app.config": child loggers (updater, watchdog, ...) propagate their
+# warnings here, so e.g. a failed GitHub update check (HTTP 403 rate limit,
+# TLS/network error) leaves a trace in app.log instead of vanishing into the
+# void of a windowed (no-stderr) build.
+_pkg_logger = logging.getLogger("wol_app")
+if not _pkg_logger.handlers:
+    _pkg_logger.setLevel(logging.INFO)
     try:
         _log_dir = Path.home() / ".wol_app"
         ensure_user_data_dir(_log_dir)
         _handler = logging.FileHandler(_log_dir / "app.log", encoding="utf-8")
         _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-        _logger.addHandler(_handler)
+        _pkg_logger.addHandler(_handler)
     except Exception:
         # If logging cannot be initialized, fall back to stderr only
         _handler = logging.StreamHandler()
         _handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
-        _logger.addHandler(_handler)
+        _pkg_logger.addHandler(_handler)
 
 
 # Marker file name used to skip redundant permission fixes on subsequent starts
