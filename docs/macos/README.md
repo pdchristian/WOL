@@ -91,6 +91,16 @@ Payload in der .app fehlt.
 - **Updater:** `_installer_suffix()` → `.dmg`; Download wie Windows, Start per
   `open` (mountet das Image). Der eigentliche Austausch bleibt Drag & Drop auf
   `Applications` — daher kein automatischer Install wie unter Windows.
+- **TLS beim Update-Check:** der python.org-framework-Build von Python hat auf
+  macOS ein **leeres** OpenSSL-CA-Verzeichnis
+  (`…/Versions/3.12/etc/openssl/cert.pem` fehlt, solange `Install
+  Certificates.command` nie lief). `urllib`+`ssl` scheitern dann an
+  `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` — auf
+  Windows (Systemzertifikate) und Ubuntu (system-ca-certs) tritt das nicht auf.
+  `updater.build_ssl_context()` prüft deshalb `get_ca_certs()` und lädt bei
+  leerem Platform-Store den Bundle von `certifi` (in `requirements.txt`, wird
+  via `hook-certifi` in das `.app` eingebettet). Gilt für API-Abfrage **und**
+  `.dmg`-Download.
 - **Konfiguration:** wie immer `~/.wol_app/` (`config.json`, `master_key.dat`
   AES-256-GCM; auf macOS ohne DPAPI — identische KDF wie der Linux/Ubuntu-Pfad).
 - **Zweitstart / Fenster holen (2.5.1):** die Single-Instance-Sperre

@@ -6,6 +6,7 @@ Uses only stdlib (urllib) — no external dependencies required.
 
 import json
 import logging
+import ssl
 import tempfile
 from typing import Any
 from urllib.request import Request, urlopen
@@ -19,6 +20,36 @@ USER_AGENT = "Wake-on-LAN-Manager"
 # GitHub-Antworten brauchen unterwegs gern 3–6 s; 2 s liessen die Prüfung bei
 # normalen Verbindungen regelmaessig in den Fehlerpfad laufen.
 REQUEST_TIMEOUT_SECONDS = 12
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    """SSLContext with usable CA trust anchors for GitHub's TLS endpoints.
+
+    Windows reads the system certificate store and Ubuntu uses the distro CA
+    bundle, so ``ssl.create_default_context()`` works there. The python.org
+    framework build used by the macOS .app has an *empty* OpenSSL CA directory
+    (``etc/openssl/cert.pem`` is missing until "Install Certificates.command"
+    was run once), which made every update check die with
+    ``CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate``.
+
+    Fall back to certifi's bundle (shipped in the frozen bundles by the
+    ``hook-certifi`` contrib hook) whenever the platform store yields no
+    anchors. If neither is available the default context is returned so the
+    caller still fails through its normal error path instead of crashing.
+    """
+    ctx: ssl.SSLContext = ssl.create_default_context()
+    if ctx.get_ca_certs():
+        return ctx
+    try:
+        import certifi
+    except ImportError:  # pragma: no cover - certifi is a hard requirement
+        _logger.warning(
+            "Keine System-Zertifikate gefunden und certifi nicht installiert — "
+            "Update-Check wird vermutlich mit CERTIFICATE_VERIFY_FAILED scheitern.")
+        return ctx
+    ctx.load_verify_locations(cafile=certifi.where())
+    _logger.info("TLS: Zertifikate aus certifi geladen (%s).", certifi.where())
+    return ctx
 
 
 def normalize_tag(tag: str) -> str:
@@ -88,7 +119,8 @@ class UpdateChecker(QObject):
                 GITHUB_RELEASES_URL,
                 headers={"Accept": "application/vnd.github.v3+json", "User-Agent": USER_AGENT},
             )
-            with urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            with urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS,
+                         context=build_ssl_context()) as response:
                 if self._cancel:
                     self.finished.emit(None, False)
                     return
@@ -127,7 +159,7 @@ class DownloadWorker(QObject):
                 self.download_url,
                 headers={"User-Agent": USER_AGENT},
             )
-            with urlopen(req, timeout=30) as response:
+            with urlopen(req, timeout=30, context=build_ssl_context()) as response:
                 total = int(response.headers.get("Content-Length", 0))
                 downloaded = 0
 
@@ -169,7 +201,8 @@ def check_for_updates_sync(current_version: str) -> tuple[Any, bool] | None:
             GITHUB_RELEASES_URL,
             headers={"Accept": "application/vnd.github.v3+json", "User-Agent": USER_AGENT},
         )
-        with urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS,
+                     context=build_ssl_context()) as response:
             release = json.loads(response.read().decode("utf-8"))
 
         latest_version = normalize_tag(release.get("tag_name", ""))
