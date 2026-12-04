@@ -2,6 +2,7 @@
 
 import json
 import socket
+import time
 import unittest
 from unittest import mock
 
@@ -16,6 +17,9 @@ def _fake_socket_responding(response_payload: dict):
 
         def __exit__(self, *args):
             return False
+
+        def settimeout(self, timeout):
+            pass
 
         def sendall(self, data):
             pass
@@ -83,6 +87,9 @@ class TestSendHostCommand(unittest.TestCase):
             def recv(self, size):
                 return b"not json\n"
 
+            def settimeout(self, timeout):
+                pass
+
         with mock.patch(
             "wol_app.host_service_client.socket.create_connection",
             return_value=_FakeSock(),
@@ -104,6 +111,9 @@ class TestSendHostCommand(unittest.TestCase):
 
             def recv(self, size):
                 return b""
+
+            def settimeout(self, timeout):
+                pass
 
         with mock.patch(
             "wol_app.host_service_client.socket.create_connection",
@@ -173,6 +183,9 @@ class TestGetMetricsApiKey(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
+            def settimeout(self, timeout):
+                pass
+
             def sendall(self, data):
                 sent.update(json.loads(data.decode("utf-8")))
 
@@ -227,6 +240,76 @@ class TestRunBatch(unittest.TestCase):
             ok, msg = run_batch("1.2.3.4", "echo hi", "u", "p")
         self.assertFalse(ok)
         self.assertIn("disabled", msg)
+
+
+def _addr_infos(*addrs: str) -> list:
+    """Minimal getaddrinfo() results — only the sockaddr string matters."""
+    return [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (addr, 0, 0, 0))
+        for addr in addrs
+    ]
+
+
+class TestConnectDeadline(unittest.TestCase):
+    """The whole connect phase shares ONE deadline (dual-stack hosts).
+
+    A sleeping Fritz!Box-registered host resolves to several IPv6 addresses;
+    ``socket.create_connection`` gives each of them the full timeout, so a
+    single request took ~24 s and dragged the inference badge behind.
+    """
+
+    def test_attempts_share_the_timeout(self):
+        infos = _addr_infos(*["fd00::%d" % i for i in range(6)])
+        calls: list = []
+
+        def _slow_timeout(address, timeout=None):
+            calls.append((address, timeout))
+            time.sleep(0.2)
+            raise socket.timeout
+
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo", return_value=infos,
+        ), mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            side_effect=_slow_timeout,
+        ):
+            started = time.monotonic()
+            ok, msg = send_host_command(
+                "asleep.fritz.box", "status", "u", "p", timeout=0.5)
+            elapsed = time.monotonic() - started
+
+        self.assertFalse(ok)
+        self.assertIn("timed out", msg)
+        self.assertLess(elapsed, 1.0, "six full timeouts instead of one shared")
+        self.assertLessEqual(len(calls), 4)
+        self.assertTrue(all(t <= 0.5 for _, t in calls))
+
+    def test_falls_through_to_the_next_address(self):
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo",
+            return_value=_addr_infos("fd00::1", "192.0.2.5"),
+        ), mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            side_effect=lambda address, timeout=None: (
+                (_ for _ in ()).throw(socket.timeout)
+                if str(address[0]).startswith("fd")
+                else _fake_socket_responding({"status": "ok", "message": "ok"})
+            ),
+        ):
+            ok, msg = send_host_command("dual.fritz.box", "status", "u", "p")
+        self.assertTrue(ok, msg)
+
+    def test_numeric_host_skips_the_resolver(self):
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo",
+            side_effect=AssertionError("no lookup expected"),
+        ) as resolver, mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            return_value=_fake_socket_responding({"status": "ok", "message": "ok"}),
+        ):
+            ok, msg = send_host_command("192.0.2.7", "status", "u", "p")
+        self.assertTrue(ok, msg)
+        resolver.assert_not_called()
 
 
 if __name__ == "__main__":

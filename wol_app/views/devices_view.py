@@ -1428,6 +1428,10 @@ class DevicesView(QWidget):
         self._inference_thread = thread
         self._inference_worker.moveToThread(thread)
         thread.started.connect(self._inference_worker.run)
+        # Per-host updates land as soon as that host answers (0.1 s for a live
+        # machine) instead of only when the whole sweep — and with it the
+        # slowest unreachable host — is through.
+        self._inference_worker.device_ready.connect(self._apply_inference_result)
         self._inference_worker.finished.connect(self._on_inference_finished)
         self._inference_worker.finished.connect(thread.quit)
         self._inference_worker.finished.connect(self._inference_worker.deleteLater)
@@ -1438,22 +1442,31 @@ class DevicesView(QWidget):
         thread.start()
 
     def _on_inference_finished(self, results: list) -> None:
-        """Apply the badge state derived from each device's metrics reply."""
+        """Apply the badge state of every device of one finished sweep."""
         for device_id, response in results:
-            device = self.config.get_device_by_id(device_id) or {}
-            state = derive_inference_state(
-                response, ConfigManager.get_device_api_key(device))
-            if state is None:
-                continue  # no verdict (pre-v9 host / unreachable) — keep last
-            if self._inference_states.get(device_id) != state:
-                self.inference_state_changed.emit(device_id, state)
-            self._inference_states[device_id] = state
-            card = self._cards.get(device_id)
-            if card is not None:
-                card.set_inference(state)
-            row = self._rows.get(device_id)
-            if row is not None:
-                row.set_inference(state)
+            self._apply_inference_result(device_id, response)
+
+    def _apply_inference_result(self, device_id: str, response) -> None:
+        """Apply one device's metrics reply to its badge.
+
+        Also wired straight to :attr:`InferenceSweepWorker.device_ready`, so a
+        host that answers early updates its tile without waiting for the
+        slowest entry of the sweep.
+        """
+        device = self.config.get_device_by_id(device_id) or {}
+        state = derive_inference_state(
+            response, ConfigManager.get_device_api_key(device))
+        if state is None:
+            return  # no verdict (pre-v9 host / unreachable) — keep last state
+        if self._inference_states.get(device_id) != state:
+            self.inference_state_changed.emit(device_id, state)
+        self._inference_states[device_id] = state
+        card = self._cards.get(device_id)
+        if card is not None:
+            card.set_inference(state)
+        row = self._rows.get(device_id)
+        if row is not None:
+            row.set_inference(state)
 
     def _auto_inference_poll(self) -> None:
         if self.isVisible():

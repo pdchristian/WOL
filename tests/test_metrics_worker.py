@@ -50,6 +50,27 @@ class TestInferenceSweepWorker:
         assert by_id["d1"] == {"protocol": 9, "processes": {}}
         assert by_id["d2"] is None  # failed request -> None verdict
 
+    def test_device_ready_emits_per_host(self, monkeypatch):
+        """The fast host reports in before the slow one burns its timeout."""
+        import threading
+
+        def fake_get_metrics(ip, *_args, **_kwargs):
+            if ip.endswith(".50"):
+                threading.Event().wait(0.6)  # asleep machine = slow reply
+            return True, {"protocol": 9, "fast": not ip.endswith(".50")}
+
+        monkeypatch.setattr(
+            "wol_app.metrics_worker.get_metrics", fake_get_metrics)
+        worker = InferenceSweepWorker([_device("d1"), _device("d2")])
+        seen: list = []
+        worker.device_ready.connect(
+            lambda device_id, response: seen.append((device_id, response)))
+        worker.run()
+
+        assert [device_id for device_id, _resp in seen] == ["d1", "d2"]
+        assert seen[0][1]["fast"] is True
+        assert seen[1][1]["fast"] is False
+
     def test_watch_list_is_forwarded(self, monkeypatch):
         seen = {}
 

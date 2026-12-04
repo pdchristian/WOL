@@ -962,6 +962,18 @@ class TestInferenceBadge:
         assert view._rows["d1"].pill.bolt.objectName() == "pillBoltActive"
         assert not view._rows["d2"].pill.bolt.isVisibleTo(view._rows["d2"])
 
+    def test_single_host_reply_updates_its_tile(self, qapp, config_with_devices):
+        """The per-host slot applies a reply without waiting for the sweep."""
+        view = DevicesView(config_with_devices)
+        view._apply_inference_result("d1", {"protocol": 9, "processes": {
+            "x:8080": {"api_port": 8080, "api_port_open": True,
+                       "running": True, "requests_active": 2}}})
+        assert view.inference_state_for("d1") == "active"
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltActive"
+        # Unreachable host = no verdict, so nothing is recorded for it.
+        view._apply_inference_result("d2", None)
+        assert "d2" not in view._inference_states
+
     def test_no_verdict_keeps_previous_state(self, qapp, config_with_devices):
         view = DevicesView(config_with_devices)
         resp = {"protocol": 9, "processes": {

@@ -34,6 +34,62 @@ _MIN_PROTOCOL_DASHBOARD = 2
 # Older hosts simply omit it; clients then fall back to fingerprinting.
 _MIN_PROTOCOL_OS = 8
 
+#: Hard ceiling for the *connect* phase of a request. A long ``timeout`` (a
+#: batch run waits minutes) must not turn into minutes of connect retries.
+_MAX_CONNECT_S = 6.0
+
+
+def _is_numeric_host(host: str) -> bool:
+    """True when *host* is already an IPv4/IPv6 literal (no lookup needed)."""
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.inet_pton(family, host)
+            return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _connect(ip: str, port: int, timeout: float) -> socket.socket:
+    """Open the connection to ``ip:port`` within *timeout* — all attempts together.
+
+    ``socket.create_connection`` tries **every** address the resolver returns
+    and gives each one the full timeout. A dual-stack name whose machine is
+    asleep therefore costs ``addresses * timeout`` (~24 s for six AAAA/AAAA
+    addresses of a Fritz!Box-registered host with timeout=4), which is what
+    made the inference badge react late: the whole device sweep waited for the
+    slowest entry, so a job that started right after a sweep kept the grey
+    "idle" bolt for up to that whole round.
+
+    Resolving once up front and sharing one deadline bounds the whole connect
+    phase to *timeout* (capped at :data:`_MAX_CONNECT_S`); the remaining time
+    is what each attempt may use, and an unresolvable name falls back to the
+    plain address so the caller still gets the usual error message.
+    """
+    deadline = time.monotonic() + min(max(timeout, 0.1), _MAX_CONNECT_S)
+    targets = [ip]
+    if not _is_numeric_host(ip):
+        try:
+            infos = socket.getaddrinfo(ip, port, 0, socket.SOCK_STREAM)
+        except OSError:
+            infos = []  # resolver failed/hung: let create_connection retry it
+        addrs = list(dict.fromkeys(info[4][0] for info in infos))
+        if addrs:
+            targets = addrs
+    last_error: OSError | None = None
+    for addr in targets:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            last_error = TimeoutError("Connection timed out")
+            break
+        try:
+            return socket.create_connection((addr, port), timeout=remaining)
+        except OSError as e:
+            last_error = e
+    if last_error is None:
+        last_error = OSError(f"No address for {ip}")
+    raise last_error
+
 
 def _replay_fields() -> dict:
     """Anti-replay fields (protocol v6) for the privileged commands.
@@ -67,7 +123,10 @@ def _request(
     """
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     try:
-        with socket.create_connection((ip, port), timeout=timeout) as sock:
+        with _connect(ip, port, timeout) as sock:
+            # Read phase gets the full request timeout again: the connect
+            # budget above only bounds establishing the TCP session.
+            sock.settimeout(timeout)
             if sock_sink is not None:
                 sock_sink(sock)
             sock.sendall(data + b"\n")

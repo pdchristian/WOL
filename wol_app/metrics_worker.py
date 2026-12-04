@@ -61,7 +61,13 @@ class _CancellableWorker(QObject):
 
 
 class MetricsWorker(_CancellableWorker):
-    """Fetch one metrics sample from the WOL Host Service of one device."""
+    """Fetch one metrics sample from the WOL Host Service of one device.
+
+    The 8 s default bounds the *socket* phases; the host itself needs up to
+    ``WATCH_METRICS_TIMEOUT_S`` per watched port (2 s each) before it answers,
+    so the older 5 s cut a host with several watch entries off mid-probe and
+    the dashboard kept the previous inference badge.
+    """
 
     metrics_ready = pyqtSignal(dict)  # metrics dict (values may be None)
     failed = pyqtSignal(str)          # human-readable error message
@@ -71,7 +77,7 @@ class MetricsWorker(_CancellableWorker):
         ip: str,
         username: str = "",
         password: str = "",
-        timeout: float = 5.0,
+        timeout: float = 8.0,
         watch: "list[str] | None" = None,
         api_key: str = "",
     ) -> None:
@@ -116,11 +122,21 @@ class InferenceSweepWorker(QObject):
 
     Unlike :class:`_CancellableWorker` the sockets are not individually
     closable (many run at once), so ``cancel`` only stops collecting results;
-    the per-request timeout bounds the tail.
+    the per-request timeout bounds the tail. That bound is real end-to-end:
+    :func:`wol_app.host_service_client._connect` gives the whole connect phase
+    (every address the resolver returns) one shared deadline, so an asleep
+    dual-stack machine cannot stretch a sweep past ``timeout`` and delay the
+    badge of the devices that did answer.
     """
 
     # Emits list of (device_id, metrics_response_dict | None).
     finished = pyqtSignal(list)
+
+    # Emits (device_id, metrics_response_dict | None) as soon as that ONE
+    # host answered. A reachable machine replies in ~0.1 s while an asleep
+    # dual-stack one burns the full timeout, so without this the badge of the
+    # live host only moves when the slowest entry of the sweep is done.
+    device_ready = pyqtSignal(str, object)
 
     # Max concurrent metrics requests (hosts answer in ~1 s; 8 keeps a
     # sweep of the 8-device watch limit comfortably parallel).
@@ -129,7 +145,7 @@ class InferenceSweepWorker(QObject):
     def __init__(
         self,
         devices: "list[dict]",
-        timeout: float = 4.0,
+        timeout: float = 6.0,
     ) -> None:
         super().__init__()
         # Each device dict: {"id", "ip", "username", "password", "watch",
@@ -175,6 +191,7 @@ class InferenceSweepWorker(QObject):
                     results[device_id] = future.result()
                 except Exception:
                     results[device_id] = None
+                self.device_ready.emit(device_id, results[device_id])
 
         if self._cancelled:
             return  # view closed — do not signal into a dying view
