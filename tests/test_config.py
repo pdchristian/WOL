@@ -8,6 +8,7 @@ from pathlib import Path
 
 from wol_app.config import ConfigManager
 from wol_app.crypto import is_encrypted
+from wol_app.inference_probe import CHECK_MAX_AGE_S
 
 
 class ConfigManagerTestBase(unittest.TestCase):
@@ -102,6 +103,84 @@ class TestInferenceInterval(ConfigManagerTestBase):
         self._write_raw({"ui": {"inference_interval_ms": "not-a-number"}})
         cm = ConfigManager(config_path=str(self.config_path))
         self.assertEqual(cm.get_inference_interval_ms(), 10_000)
+
+
+class TestInferenceCheckStore(ConfigManagerTestBase):
+    """ui.inference_check — reachability verdicts measured from this PC."""
+
+    _BLOCKED = {"verdict": "blocked",
+                "ports": {"8080": {"verdict": "blocked", "tcp": "timeout",
+                                   "key_mask": "…f3f9"}}}
+    _OK = {"verdict": "ok", "ports": {"8080": {"verdict": "ok", "tcp": "ok"}}}
+
+    def test_default_is_empty(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        self.assertEqual(cm.get_inference_check(), {})
+        self.assertEqual(cm.get_inference_check("d1"), {})
+        self.assertFalse(cm.inference_check_blocked("d1", "8080"))
+
+    def test_set_read_back_and_persist(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._BLOCKED, "8080")
+        entry = cm.get_inference_check("d1")
+        self.assertEqual(entry["verdict"], "blocked")
+        self.assertEqual(entry["sig"], "8080")
+        self.assertTrue(cm.inference_check_blocked("d1", "8080"))
+        with open(self.config_path) as f:
+            saved = json.load(f)
+        self.assertEqual(saved["ui"]["inference_check"]["d1"]["verdict"], "blocked")
+
+    def test_result_never_stores_key_material(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._BLOCKED, "8080")
+        with open(self.config_path) as f:
+            raw = f.read()
+        self.assertNotIn("api_key", raw)
+
+    def test_healthy_verdict_is_not_blocked(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._OK, "8080")
+        self.assertFalse(cm.inference_check_blocked("d1", "8080"))
+
+    def test_stale_verdict_stops_driving_the_bolt(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._BLOCKED, "8080")
+        cm.config["ui"]["inference_check"]["d1"]["ts"] -= CHECK_MAX_AGE_S + 1
+        self.assertFalse(cm.inference_check_blocked("d1", "8080"))
+        self.assertGreater(cm.inference_check_age_s("d1"), CHECK_MAX_AGE_S)
+
+    def test_verdict_of_other_ports_is_not_used_after_a_port_edit(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._BLOCKED, "8080")
+        # The device now watches 11434 instead — the old verdict says nothing
+        # about that endpoint, so the host-side answer decides alone again.
+        self.assertFalse(cm.inference_check_blocked("d1", "11434"))
+        # Emptying the watch list (signature "") drops it just the same.
+        self.assertFalse(cm.inference_check_blocked("d1", ""))
+
+    def test_worst_port_verdict_used_when_device_verdict_missing(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check(
+            "d1", {"verdict": "", "ports": {"8080": {"verdict": "blocked"}}},
+            "8080")
+        self.assertTrue(cm.inference_check_blocked("d1", "8080"))
+
+    def test_clear_one_and_all(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.set_inference_check("d1", self._BLOCKED, "8080")
+        cm.set_inference_check("d2", self._BLOCKED, "8080")
+        cm.clear_inference_check("d1")
+        self.assertEqual(set(cm.get_inference_check()), {"d2"})
+        cm.clear_inference_check()
+        self.assertEqual(cm.get_inference_check(), {})
+
+    def test_malformed_store_is_tolerated(self):
+        self._write_raw({"ui": {"inference_check": "nonsense"}})
+        cm = ConfigManager(config_path=str(self.config_path))
+        self.assertEqual(cm.get_inference_check(), {})
+        self.assertFalse(cm.inference_check_blocked("d1"))
+        cm.set_inference_check("d1", self._OK, "8080")
+        self.assertEqual(set(cm.get_inference_check()), {"d1"})
 
 
 class TestConfigShutdownMethod(ConfigManagerTestBase):

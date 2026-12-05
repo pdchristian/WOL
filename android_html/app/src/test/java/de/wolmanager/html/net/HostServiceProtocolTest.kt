@@ -36,6 +36,7 @@ class HostServiceProtocolTest {
               "cpu": 3.2, "ram": 1073741824, "uptime": 300,
               "model": "mistral-7b.gguf", "api_port": 8080, "api_port_open": true,
               "models": ["mistral-7b.gguf"],
+              "model_states": { "mistral-7b.gguf": "loaded", "kolibri-1.1-256k": "unloaded" },
               "model_metrics": {
                 "mistral-7b.gguf": { "prompt_tps": 261.15, "predicted_tps": 26.65, "total_tokens": 77427 }
               }
@@ -64,10 +65,14 @@ class HostServiceProtocolTest {
         assertEquals(261.15, llama.modelMetrics["mistral-7b.gguf"]!!.promptTps!!, 0.001)
         assertEquals(26.65, llama.modelMetrics["mistral-7b.gguf"]!!.predictedTps!!, 0.001)
         assertEquals(77427.0, llama.modelMetrics["mistral-7b.gguf"]!!.totalTokens!!, 0.001)
+        // v11: jedes gelistete Modell mit Status — auch ein entladenes.
+        assertEquals("loaded", llama.modelStates["mistral-7b.gguf"])
+        assertEquals("unloaded", llama.modelStates["kolibri-1.1-256k"])
         val notepad = m.processes["notepad.exe"]!!
         assertEquals(false, notepad.running)
         assertEquals(null, notepad.pid)
         assertTrue(notepad.modelMetrics.isEmpty())
+        assertTrue(notepad.modelStates.isEmpty())
     }
 
     @Test

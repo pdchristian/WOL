@@ -47,22 +47,28 @@ struct Device: Codable, Equatable {
     var allowBatch: Bool = false
     var shutdownMethod: String = "host_service"
     var watchProcesses: [String] = []
+    /// API-Key der überwachten Inferenz-API (Protokoll v10). Wie `password` nur ein
+    /// Transportfeld — persistiert wird er im Keychain, devices.json bleibt frei davon.
+    var apiKey: String = ""
 
     enum CodingKeys: String, CodingKey {
         case id, name, mac, ip, username, password, enabled, batches
         case allowBatch = "allow_batch"
         case shutdownMethod = "shutdown_method"
         case watchProcesses = "watch_processes"
+        case apiKey = "api_key"
     }
 
     init(id: String = "", name: String = "", mac: String = "", ip: String = "",
          username: String = "", password: String = "", enabled: Bool = true,
          batches: [BatchDef] = [], allowBatch: Bool = false,
-         shutdownMethod: String = "host_service", watchProcesses: [String] = []) {
+         shutdownMethod: String = "host_service", watchProcesses: [String] = [],
+         apiKey: String = "") {
         self.id = id; self.name = name; self.mac = mac; self.ip = ip
         self.username = username; self.password = password; self.enabled = enabled
         self.batches = batches; self.allowBatch = allowBatch
         self.shutdownMethod = shutdownMethod; self.watchProcesses = watchProcesses
+        self.apiKey = apiKey
     }
 
     init(from decoder: Decoder) throws {
@@ -78,6 +84,7 @@ struct Device: Codable, Equatable {
         allowBatch = try c.decodeIfPresent(Bool.self, forKey: .allowBatch) ?? false
         shutdownMethod = try c.decodeIfPresent(String.self, forKey: .shutdownMethod) ?? "host_service"
         watchProcesses = try c.decodeIfPresent([String].self, forKey: .watchProcesses) ?? []
+        apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
     }
 }
 
@@ -314,6 +321,8 @@ struct WatchInfo: Codable, Equatable {
     var apiInfo: ApiInfo?
     var models: [String] = []
     var modelMetrics: [String: ModelMetric] = [:]
+    /// v11: jedes gelistete Modell mit Status ("loaded"/"sleeping"/"unloaded").
+    var modelStates: [String: String] = [:]
 
     enum CodingKeys: String, CodingKey {
         case running, count, pid, cpu, ram, uptime, model
@@ -325,6 +334,7 @@ struct WatchInfo: Codable, Equatable {
         case apiInfo = "api_info"
         case models
         case modelMetrics = "model_metrics"
+        case modelStates = "model_states"
     }
 
     init(from decoder: Decoder) throws {
@@ -345,6 +355,8 @@ struct WatchInfo: Codable, Equatable {
         models = try c.decodeIfPresent([String].self, forKey: .models) ?? []
         modelMetrics = try c.decodeIfPresent([String: ModelMetric].self,
                                              forKey: .modelMetrics) ?? [:]
+        modelStates = try c.decodeIfPresent([String: String].self,
+                                            forKey: .modelStates) ?? [:]
     }
 }
 

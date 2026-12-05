@@ -7,7 +7,8 @@ Layout mirrors the prototype's devices screen
 2. Toolbar: refresh icon button and the primary "Alle aufwecken" button.
 3. A responsive grid of device cards. Each card shows the device name with
    a status/platform pill (top right: online dot + detected OS), a mono
-   IP/MAC block and, in the bottom row, two Remote-Desktop icon tiles
+   IP block plus the model currently loaded on the host, two Remote-Desktop
+   icon tiles
    (fullscreen / window) plus the primary action button: "Aufwecken" while
    offline/unknown, "Herunterfahren" while online.
 
@@ -50,12 +51,19 @@ from wol_app.app_core import (
     StatusWorker,
     release_finished_thread,
 )
+from wol_app.inference_probe import watch_signature
 from wol_app.metrics_worker import InferenceSweepWorker
 from wol_app.network_scanner import get_local_ips
 from wol_app.remote_desktop import resolve_remote_protocol, start_remote_desktop
 from wol_app.shutdown_flow import execute_shutdown
 from wol_app.translations import Translations
 from wol_app.utils import ip_sort_key
+from wol_app.views.dashboard_view import (
+    _MODEL_STATE_RESIDENT,
+    _model_chip_label,
+    _model_entries,
+    _model_tagged_list,
+)
 from wol_app.views.device_edit_dialog import ModernDeviceDialog
 from wol_app.views.shutdown_confirm_dialog import ModernShutdownConfirmDialog
 from wol_app.widgets.status_pill import StatusPill
@@ -149,6 +157,102 @@ def derive_inference_state(response: "dict | None",
     if off:
         return "hidden"
     return None
+
+
+#: Client reachability verdict -> bolt state it may impose on a host-side
+#: state. Red verdicts ("this machine cannot use the endpoint") become the
+#: struck-through ``blocked`` bolt; ``not_started`` gets its own amber state so
+#: a switched-off inference server reads as a note instead of an alarm;
+#: ``host_unknown`` / ``host_reject`` / "" impose nothing at all.
+_REACHABILITY_BOLT = {
+    "blocked_net": "blocked",
+    "blocked": "blocked",          # verdict name written by 2.7.0
+    "unresolved": "blocked",
+    "not_started": "not_started",
+}
+
+
+def apply_reachability_verdict(state: "str | None",
+                               verdict: str) -> "str | None":
+    """Overlay the client-side reachability verdict on a host-side badge state.
+
+    The Host Service measures the API over **loopback on the target**, so a
+    server that is up *there* can still be unusable from this machine (host
+    firewall, an API bound to 127.0.0.1 only, a wrong port in the device entry,
+    an unresolvable address). Only a state that already says "the API on the
+    host answers" is degraded: "hidden" (the watched port is closed on the host)
+    and None (no verdict at all) stay untouched, otherwise a device whose
+    inference server is simply switched off would be painted red instead of
+    showing no bolt at all.
+    """
+    bolt = _REACHABILITY_BOLT.get(str(verdict or ""))
+    if bolt is None or state in (None, "hidden"):
+        return state
+    return bolt
+
+
+def apply_blocked_verdict(state: "str | None", blocked: bool) -> "str | None":
+    """Legacy bool form of :func:`apply_reachability_verdict` (red only)."""
+    return apply_reachability_verdict(state, "blocked_net" if blocked else "")
+
+
+# The mono block of a card/row names the model the host has loaded *right now*
+# (host protocol v4 ``models`` / v11 ``model_states``); while no model is known
+# the block simply stays empty — the MAC address is not shown on this screen.
+# Model names get long ("qwen3-vl-32b-instruct-abliterated-Q8_0") while the
+# 12px mono line inside a CARD_MIN_WIDTH card fits ~36 characters, so the
+# label is elided and the full list goes into the tooltip.
+MODEL_ICON = "🧠"
+MODEL_LABEL_MAX_CHARS = 32
+
+
+def derive_loaded_models(response: "dict | None") -> list[tuple[str, str]]:
+    """Models loaded on the host of one metrics reply, as ``(name, state)``.
+
+    Merges the models of every *ready* watch entry (process running or API
+    port open — the same readiness rule as the dashboard) in watch order and
+    de-duplicates by name, so several servers on one host list each model
+    once. Resident models sort first, unloaded ones last. Empty list when the
+    reply carries no ``processes`` (no watch list, host service older than
+    v3, or the host did not answer).
+    """
+    if not isinstance(response, dict):
+        return []
+    processes = response.get("processes")
+    if not isinstance(processes, dict):
+        return []
+    entries: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for info in processes.values():
+        if not isinstance(info, dict):
+            continue
+        if not (info.get("running") or info.get("api_port_open")):
+            continue  # stopped service — nothing loaded to report
+        for pair in _model_entries(info):
+            if pair[0] in seen:
+                continue
+            seen.add(pair[0])
+            entries.append(pair)
+    entries.sort(key=lambda pair: 0 if pair[1] in _MODEL_STATE_RESIDENT else 1)
+    return entries
+
+
+def model_line_text(entries: list[tuple[str, str]]) -> str:
+    """One-line "🧠 Modell +N" for the card/row mono block ("" when no model)."""
+    label = _model_chip_label(entries)
+    if not label:
+        return ""
+    if len(label) > MODEL_LABEL_MAX_CHARS:
+        label = f"{label[:MODEL_LABEL_MAX_CHARS - 1].rstrip()}…"
+    return f"{MODEL_ICON} {label}"
+
+
+def model_line_tooltip(entries: list[tuple[str, str]]) -> str:
+    """Tooltip naming every model of the host ("" when there is none)."""
+    if not entries:
+        return ""
+    return Translations.tr("modern.devices.model_tip",
+                           models=_model_tagged_list(entries))
 
 
 def remote_tooltip(action_key: str, protocol: str) -> str:
@@ -308,7 +412,7 @@ class FlexToolbar(QWidget):
 
 
 class DeviceListRow(QWidget):
-    """One device in the list view: dot · name / mono IP · MAC · pill · tiles.
+    """One device in the list view: dot · name / mono IP · model · pill · tiles.
 
     Mirrors the layout proposal: status dot and the two-line info block on
     the left, then the platform pill, the action tiles on the right (remote
@@ -355,10 +459,10 @@ class DeviceListRow(QWidget):
         self.title = QLabel(self._display_name(local_ips))
         self.title.setObjectName(
             "rowTitle" if self.enabled else "rowTitleDisabled")
-        ip = device.get("ip", "")
-        mac = device.get("mac", "")
-        self.mono = QLabel(f"{ip} · {mac}" if ip else mac)
+        self._model: str = ""
+        self.mono = QLabel()
         self.mono.setObjectName("rowMono")
+        self._refresh_mono()
         info.addWidget(self.title)
         info.addWidget(self.mono)
         layout.addLayout(info)
@@ -453,6 +557,16 @@ class DeviceListRow(QWidget):
             self._repolish(self.action_btn)
         self.action_btn.setToolTip(Translations.tr(tip_key))
 
+    def set_models(self, entries: list[tuple[str, str]]) -> None:
+        """Show the models loaded on this host right now (empty line if none)."""
+        self._model = model_line_text(entries)
+        self.mono.setToolTip(model_line_tooltip(entries))
+        self._refresh_mono()
+
+    def _refresh_mono(self) -> None:
+        """Info line: IP · loaded model."""
+        self.mono.setText(" · ".join(p for p in (self._device_ip, self._model) if p))
+
     def set_inference(self, state: str) -> None:
         """Show/hide the inference bolt inside the pill (v9 requests_active)."""
         self.pill.set_inference(state)
@@ -488,7 +602,7 @@ class DeviceListRow(QWidget):
 
 
 class DeviceCard(QWidget):
-    """One device card: name + status/platform pill / IP · MAC / tiles + action."""
+    """One device card: name + pill / IP + loaded model / tiles + action."""
 
     wake_requested = pyqtSignal(str)
     shutdown_requested = pyqtSignal(str)
@@ -547,11 +661,11 @@ class DeviceCard(QWidget):
         top.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(top)
 
-        # ── Row 2: mono IP / MAC ──
-        ip = device.get("ip", "")
-        mac = device.get("mac", "")
-        self.mono = QLabel(f"{ip}\n{mac}" if ip else mac)
+        # ── Row 2: mono IP / loaded model ──
+        self._model: str = ""
+        self.mono = QLabel()
         self.mono.setObjectName("rowMono")
+        self._refresh_mono()
         layout.addWidget(self.mono)
 
         # ── Row 3: remote tiles … wake/shutdown action ──
@@ -626,6 +740,16 @@ class DeviceCard(QWidget):
             self._repolish(self.action_btn)
         self.action_btn.setText(Translations.tr(action_key))
 
+    def set_models(self, entries: list[tuple[str, str]]) -> None:
+        """Show the models loaded on this host right now (second line, if any)."""
+        self._model = model_line_text(entries)
+        self.mono.setToolTip(model_line_tooltip(entries))
+        self._refresh_mono()
+
+    def _refresh_mono(self) -> None:
+        """Mono block: IP on line 1, loaded model on line 2."""
+        self.mono.setText("\n".join(p for p in (self._device_ip, self._model) if p))
+
     def set_inference(self, state: str) -> None:
         """Show/hide the inference bolt inside the pill (v9 requests_active)."""
         self.pill.set_inference(state)
@@ -693,7 +817,7 @@ class DevicesView(QWidget):
     """The modern "Geräte" screen (card grid or device list).
 
     The toolbar toggles between the two views (icon top-left) and offers a
-    sort drop-down (name / IP / MAC / status) next to the search field.
+    sort drop-down (name / IP / status) next to the search field.
     Both the view mode and the sort key are persisted via ConfigManager.
     """
 
@@ -701,8 +825,10 @@ class DevicesView(QWidget):
     dashboard_requested = pyqtSignal(str)  # device id — open the dashboard view
     statuses_refreshed = pyqtSignal(dict)  # device id -> status (dashboard nav)
     # device id -> inference badge state after a sweep verdict
-    # ("active" | "idle" | "warn" | "warn_key" | "hidden") — drives the
-    # inference dot on the tray icon (last dashboard device while hidden).
+    # ("active" | "idle" | "warn" | "warn_key" | "blocked" | "not_started" |
+    # "hidden") — drives the inference dot on the tray icon (last dashboard
+    # device while hidden). The last two come from the client-side
+    # reachability check, see apply_reachability_verdict().
     inference_state_changed = pyqtSignal(str, str)
 
     def __init__(self, config_manager: Any, parent=None) -> None:
@@ -725,6 +851,10 @@ class DevicesView(QWidget):
         # Cached so a card rebuild (sort/filter/edit) re-applies the last
         # known state.
         self._inference_states: dict[str, str] = {}
+        # Loaded models of the same sweep: device id -> [(name, state)].
+        # Cached for exactly the same reason as the badge state — the cards
+        # and rows are rebuilt on every sort, filter or edit.
+        self._models: dict[str, list[tuple[str, str]]] = {}
         self._inference_thread: QThread | None = None
         self._inference_worker: InferenceSweepWorker | None = None
         self._grid_cols = 0
@@ -847,7 +977,7 @@ class DevicesView(QWidget):
         self.sort_combo = QComboBox()
         self.sort_combo.setObjectName("devicesSortCombo")
         self._sort_keys: list[str] = []
-        for key in ("name", "ip", "mac", "status"):
+        for key in ("name", "ip", "status"):
             self.sort_combo.addItem(
                 Translations.tr(f"modern.devices.sort.{key}"), key)
             self._sort_keys.append(key)
@@ -938,12 +1068,10 @@ class DevicesView(QWidget):
             self.refresh_devices()
 
     def _sort_devices(self, devices: list[dict]) -> list[dict]:
-        """Sort by the active key; name/IP/MAC ascending, status by rank."""
+        """Sort by the active key; name/IP ascending, status by rank."""
         key = self._sort_key
         if key == "ip":
             return sorted(devices, key=lambda d: ip_sort_key(str(d.get("ip", ""))))
-        if key == "mac":
-            return sorted(devices, key=lambda d: str(d.get("mac", "")).upper())
         if key == "status":
             return sorted(
                 devices,
@@ -1015,6 +1143,10 @@ class DevicesView(QWidget):
             if state:
                 card.set_inference(state)
                 row.set_inference(state)
+            models = self._models.get(device["id"])
+            if models:
+                card.set_models(models)
+                row.set_models(models)
 
         self._relayout_grid()
         self._update_summary()
@@ -1138,6 +1270,7 @@ class DevicesView(QWidget):
             return
         status, msg = self.engine.check_device_status(device_id)
         self._statuses[device_id] = status
+        self._forget_models(device_id)
         card = self._cards.get(device_id)
         if card is not None:
             card.set_status(status)
@@ -1250,6 +1383,7 @@ class DevicesView(QWidget):
         """Update the status dots / action buttons of the visible cards."""
         for device_id, _name, status, _msg in results:
             self._statuses[device_id] = status
+            self._forget_models(device_id)
             card = self._cards.get(device_id)
             if card is not None:
                 card.set_status(status)
@@ -1454,8 +1588,18 @@ class DevicesView(QWidget):
         slowest entry of the sweep.
         """
         device = self.config.get_device_by_id(device_id) or {}
+        # The model line does not need the v9 activity verdict — hosts from
+        # v3 up report "processes" (and models from v4), so take the models
+        # whenever the host answered at all.
+        if isinstance(response, dict):
+            self._apply_models(device_id, derive_loaded_models(response))
         state = derive_inference_state(
             response, ConfigManager.get_device_api_key(device))
+        # Second, independent verdict: can THIS machine use that same port, and
+        # if not, is the service even started over there? See
+        # apply_reachability_verdict.
+        state = apply_reachability_verdict(
+            state, self._reachability_verdict(device_id, device))
         if state is None:
             return  # no verdict (pre-v9 host / unreachable) — keep last state
         if self._inference_states.get(device_id) != state:
@@ -1467,6 +1611,38 @@ class DevicesView(QWidget):
         row = self._rows.get(device_id)
         if row is not None:
             row.set_inference(state)
+
+    def _reachability_verdict(self, device_id: str, device: dict) -> str:
+        """Verdict of the last client-side reachability check of this device.
+
+        Read from the store the Verwalten screen writes
+        (:meth:`wol_app.config.ConfigManager.reachability_verdict`). The
+        current watch ports are part of the key, so a verdict measured before
+        a port edit is stale and the Host Service answer decides alone again.
+        """
+        sig = watch_signature(
+            ConfigManager.get_device_watch_processes(device))
+        return self.config.reachability_verdict(device_id, sig)
+
+    def _apply_models(self, device_id: str,
+                      entries: list[tuple[str, str]]) -> None:
+        """Cache the loaded models of one device and repaint its mono line."""
+        self._models[device_id] = entries
+        for widget in (self._cards.get(device_id), self._rows.get(device_id)):
+            if widget is not None:
+                widget.set_models(entries)
+
+    def _forget_models(self, device_id: str) -> None:
+        """Drop the model line once a device is known to be offline.
+
+        A powered-off host cannot have a model loaded — and it leaves the
+        metrics sweep, so the cached name would otherwise stay on screen
+        until the device answers again.
+        """
+        if self._statuses.get(device_id) != "offline":
+            return
+        if self._models.get(device_id):
+            self._apply_models(device_id, [])
 
     def _auto_inference_poll(self) -> None:
         if self.isVisible():

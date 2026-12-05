@@ -6,8 +6,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /**
- * Verschlüsselter Speicher für Geräte-Passwörter (Android Keystore).
- * devices.json bleibt dadurch frei von Klartext-Passwörtern.
+ * Verschlüsselter Speicher für Geräte-Passwörter und API-Keys (Android Keystore).
+ * devices.json bleibt dadurch frei von Klartext-Zugangsdaten.
  * Fällt die Erzeugung (Alpha-Bibliothek) aus, wird ein Klartext-Fallback genutzt,
  * damit die App nie abstürzt.
  */
@@ -26,17 +26,30 @@ class SecureStore(context: Context) {
         context.getSharedPreferences(FILE_NAME_FALLBACK, Context.MODE_PRIVATE)
     }
 
-    fun getPassword(deviceId: String): String = prefs.getString(key(deviceId), "") ?: ""
+    fun getPassword(deviceId: String): String = prefs.getString(pwKey(deviceId), "") ?: ""
 
     fun setPassword(deviceId: String, password: String) {
-        prefs.edit().putString(key(deviceId), password).apply()
+        prefs.edit().putString(pwKey(deviceId), password).apply()
     }
 
     fun removePassword(deviceId: String) {
-        prefs.edit().remove(key(deviceId)).apply()
+        prefs.edit().remove(pwKey(deviceId)).apply()
     }
 
-    private fun key(deviceId: String) = "pw_$deviceId"
+    /** API-Key der Inferenz-API derselben Geräts (Protokoll v10). */
+    fun getApiKey(deviceId: String): String = prefs.getString(keyKey(deviceId), "") ?: ""
+
+    fun setApiKey(deviceId: String, apiKey: String) {
+        prefs.edit().putString(keyKey(deviceId), apiKey).apply()
+    }
+
+    fun removeApiKey(deviceId: String) {
+        prefs.edit().remove(keyKey(deviceId)).apply()
+    }
+
+    private fun pwKey(deviceId: String) = "pw_$deviceId"
+
+    private fun keyKey(deviceId: String) = "key_$deviceId"
 
     companion object {
         private const val FILE_NAME = "wol_secure"

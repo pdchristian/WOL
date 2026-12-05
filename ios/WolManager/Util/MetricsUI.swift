@@ -67,6 +67,8 @@ enum MetricsUI {
                 } as Any,
                 "models": w.models,
                 "modelMetrics": metrics,
+                // Host v11: every listed model with its state.
+                "modelStates": w.modelStates,
             ]
         }
         return out

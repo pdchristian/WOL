@@ -364,6 +364,19 @@ class TestTrayInferenceDot:
                                device="Dev-Server") in tip
         assert window._tray.icon().pixmap(64, 64).toImage() != base_img
 
+    def test_not_started_state_is_explained_in_the_tooltip(
+            self, window_with_local_device):
+        """The amber ring also means "service not started" — the tooltip has
+        to say which, otherwise it reads as the unmeasurable-activity case."""
+        window, dev_id = window_with_local_device
+        window._hide_to_tray()
+
+        window._on_tray_inference_state(dev_id, "not_started")
+
+        assert window._tray_infer_state == "not_started"
+        assert Translations.tr("tray.infer.not_started",
+                               device="Dev-Server") in window._tray.toolTip()
+
     def test_hidden_verdict_clears_the_dot(self, window_with_local_device):
         window, dev_id = window_with_local_device
         window._hide_to_tray()
@@ -433,6 +446,22 @@ class TestTrayInferenceOverlayDrawing:
         from wol_app.modern_theme import tray_icon_with_inference
 
         out = tray_icon_with_inference(self._base(), "warn").toImage()
+        assert self._rgb(out.pixelColor(51, 51)) == (0x12, 0x14, 0x1A)
+        ring = out.pixelColor(60, 51)
+        assert (ring.red(), ring.green()) == (0xF5, 0x9E)
+        assert ring.blue() <= 0x30
+
+    def test_blocked_is_a_filled_red_dot(self):
+        from wol_app.modern_theme import tray_icon_with_inference
+
+        out = tray_icon_with_inference(self._base(), "blocked").toImage()
+        assert self._rgb(out.pixelColor(51, 51)) == (0xE0, 0x48, 0x5A)
+
+    def test_not_started_is_a_hollow_amber_ring(self):
+        """Same ring as warn — only the tooltip tells the two apart."""
+        from wol_app.modern_theme import tray_icon_with_inference
+
+        out = tray_icon_with_inference(self._base(), "not_started").toImage()
         assert self._rgb(out.pixelColor(51, 51)) == (0x12, 0x14, 0x1A)
         ring = out.pixelColor(60, 51)
         assert (ring.red(), ring.green()) == (0xF5, 0x9E)

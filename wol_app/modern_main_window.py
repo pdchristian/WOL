@@ -100,6 +100,8 @@ TRAY_INFER_TIPS = {
     "idle": "tray.infer.idle",
     "warn": "tray.infer.warn",
     "warn_key": "tray.infer.warn_key",
+    "blocked": "tray.infer.blocked",
+    "not_started": "tray.infer.not_started",
 }
 
 
@@ -232,6 +234,11 @@ class ModernMainWindow(QMainWindow):
         # Keep the device lists of both areas in sync
         self.manage_view.devices_changed.connect(self._on_devices_changed)
         self.devices_view.devices_changed.connect(self._on_devices_changed)
+        # A reachability check finished on the Verwalten screen: re-derive the
+        # bolts so a port that is up on the host but blocked for this PC shows
+        # its red struck-through badge right away.
+        self.manage_view.inference_check_changed.connect(
+            self.devices_view.refresh_inference)
 
         # Dashboard: opened from the 📊 tile, returns to the devices screen
         self.devices_view.dashboard_requested.connect(self.open_device_dashboard)

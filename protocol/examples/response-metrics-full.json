@@ -1,6 +1,6 @@
 {
   "status": "ok",
-  "protocol": 9,
+  "protocol": 11,
   "hostname": "FRACTAL",
   "os": "windows",
   "cpu": 63.4,
@@ -42,6 +42,10 @@
       "api_features": ["models", "health", "metrics"],
       "api_info": { "server": "Strata 0.1.30", "context": 262144, "slots": 1 },
       "models": ["qwen3.8-flash-next-iq3_s"],
+      "model_states": {
+        "qwen3.8-flash-next-iq3_s": "loaded",
+        "Kolibri-1.1-256k": "unloaded"
+      },
       "model_metrics": {
         "qwen3.8-flash-next-iq3_s": {
           "prompt_tps": 398.0,

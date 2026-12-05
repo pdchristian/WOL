@@ -1,6 +1,6 @@
 # WOL Host Service — Wire Protocol Specification
 
-**Version:** 10 (Host Service 2.5.x) · **Port:** TCP **8765** · **Encoding:** UTF-8
+**Version:** 11 (Host Service 2.6.x) · **Port:** TCP **8765** · **Encoding:** UTF-8
 
 Referenzimplementierungen:
 
@@ -120,6 +120,25 @@ Request:
   inferiert wird. Leere, überlange (>`WATCH_API_KEY_MAX_CHARS`) oder
   nicht-druckbare Werte werden ignoriert; ältere Hosts kennen das Feld nicht.
 
+> **Reichweite dieses Loopback-Checks (desktop app 2.7.0):** alle Probes der
+> Abschnitte §4.2/§4.2.1 laufen **auf dem Zielrechner gegen `127.0.0.1`**. Ein
+> „API offen"-Verdict gilt damit nur **lokal**: ob der überwachte Port auch **vom
+> Client-PC** erreichbar ist (Firewall blockt den Port von außen, die API bindet
+> an `127.0.0.1` statt `0.0.0.0`, im Geräte-Eintrag steht eine falsche
+> Portnummer) und ob der API-Key **aus dem Netz** akzeptiert wird, kann der Host
+> strukturell nicht beantworten. Die Desktop-App misst genau das seit 2.7.0
+> selbst — mit dem **bestehenden** Vertrag: TCP-Connect (2 s), `GET /v1/models`
+> (mit `Authorization: Bearer <key>`, v10), dann `GET /metrics`
+> (`Accept: text/plain` zuerst, v11). Sie kombiniert diese Messung mit den
+> bereits existierenden Feldern `processes[].running` und
+> `processes[].api_port_open` **derselben** `metrics`-Antwort und trennt so
+> „Dienst auf dem Ziel nicht gestartet" von „Port lauscht dort, ist aber von
+> diesem PC aus nicht erreichbar". **Das Protokoll bleibt unverändert (v11)**;
+> ein künftiges **v12**-Feld `api_bind` (Bind-Adresse des überwachten Servers,
+> z. B. `"127.0.0.1"` vs. `"0.0.0.0"`) würde die häufigste Ursache bereits
+> hostseitig sichtbar machen — bis dahin ist der Client-Check die einzige
+> Messung dieser Hälfte. Siehe `wol_app/inference_probe.py`.
+
 Antwort (`status: "ok"`):
 
 ```json
@@ -230,6 +249,14 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
   `/v1/models`-Route (ohne Model-Router, z. B. Kolibri-Build) das Feld
   gar nicht sendet und dort alles Geladene aufgelistet ist.
   Jeder Fehler ⇒ Feld schlicht nicht vorhanden (argv-`model` bleibt Fallback).
+* `model_states` (object, **v11**): **nur wenn `api_port_open` und ein
+  aufgelistetes Modell nicht resident ist** — Residency-Status **jedes**
+  Eintrags aus `GET /v1/models` (Key = Anzeigename wie in `models`):
+  `"loaded"`, `"sleeping"` oder `"unloaded"`. llama-swap/Strata listen ein
+  Modell weiter, nachdem es entladen wurde (Status z. B. `not_loaded`,
+  llama.cpp-Router: `no_empty_slots`); ohne dieses Feld zeigt das Dashboard
+  dort gar kein Modell mehr. `models` bleibt unveraendert (nur residente
+  Modelle), aeltere Clients ignorieren das Feld einfach.
 * `model_metrics` (object, **v5**): **nur wenn `api_port_open` und mindestens
   ein Modell messbar** — pro geladenem Modell (Key = Anzeigename aus `models`)
   der Durchsatz (`prompt_tps` Input, `predicted_tps` Output, tokens/s) und
@@ -412,6 +439,7 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 | 8 | `os` auf `status` (auth-frei) und `metrics` — Plattform des Hosts (§4.1) | Plattform aus TTL/Fingerprint-Heuristik schätzen oder Spalte leer lassen |
 | 9 | `requests_active` pro Watch-Eintrag (Inferenz laeuft gerade — llama.cpp `requests_processing`+`requests_deferred`, JSON-Server `live.*`) | Inferenz-Badge in der Geraeliste nicht anzeigen |
 | 10 | `api_key` auf `metrics` — `Authorization: Bearer <key>` fuer alle Loopback-Probes der ueberwachten Ports (§4.2) | Feld weglassen; bei Servern mit API-Key bleibt `requests_active`/`model_metrics` unbeantwortbar (Bernstein-Badge) |
+| 11 | `model_states` pro Watch-Eintrag — Residency-Status jedes auf `GET /v1/models` gelisteten Modells (`loaded`/`sleeping`/`unloaded`), nur wenn ein gelistetes Modell nicht resident ist (§4.2) | Modell-Zeile bleibt leer, wenn der Server nur ein entladenes Modell listet (Verhalten wie bei v10) |
 
 Regel: **Nur additive Änderungen.** Neue Felder müssen für ältere Clients
 ignorierbar sein. Neue Pflichtfelder oder Semantic-Änderungen ⇒ neue Major-

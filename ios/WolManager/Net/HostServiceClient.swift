@@ -36,10 +36,12 @@ final class HostServiceClient {
                       timeoutMs: Self.statusTimeout, maxBytes: Self.maxSmall)
     }
 
-    func metrics(host: String, username: String, password: String, watch: [String] = [])
+    func metrics(host: String, username: String, password: String, watch: [String] = [], apiKey: String = "")
         async -> (HostResult, MetricsSnapshot?) {
         var payload: [String: Any] = ["command": "metrics", "username": username, "password": password]
         if !watch.isEmpty { payload["watch"] = watch }
+        // v10: Key der überwachten Inferenz-API (nur im Header der Loopback-Anfragen des Hosts).
+        if !apiKey.isEmpty { payload["api_key"] = apiKey }
         let res = await request(host: host, payload: payload,
                                 timeoutMs: Self.metricsTimeout, maxBytes: Self.maxMetrics)
         guard case let .ok(body) = res else { return (res, nil) }

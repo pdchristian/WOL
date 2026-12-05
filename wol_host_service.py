@@ -129,7 +129,14 @@ MAX_REQUEST_BYTES = 65536
 #    /health, /props, /metrics). Servers started with an API key
 #    (llama-server --api-key, Strata API_KEY) answer 401 without it, which
 #    left the dashboard unable to measure activity.
-PROTOCOL_VERSION = 10
+# v11 adds "model_states" per watch entry with an open API port: the
+#    residency state of every model the server lists on GET /v1/models
+#    ("loaded"/"sleeping"/"unloaded"). A llama-swap/Strata server keeps
+#    listing a model after unloading it, which left the dashboard with no
+#    model line at all ("models" only carries the resident ones). The field
+#    is sent only when it says more than "models" (i.e. a listed model is
+#    not resident), so old clients and old hosts behave exactly as before.
+PROTOCOL_VERSION = 11
 
 # Max number of entries in a "watch" list (client configures e.g.
 # ["llama-server.exe", "ollama.exe:11434"] - keep the loop bounded).
@@ -755,70 +762,101 @@ def _model_display_name(raw: str) -> str:
     return name.strip()[:64]
 
 
-def _models_from_api_json(payload: dict) -> list:
-    """Extract the resident model names from a llama-server ``/v1/models`` body.
+# Statuses that mean "the model is resident and answers right now".
+# llama-swap keeps an idle model in RAM ("sleeping"); everything else the
+# server lists is a model it would still have to load.
+_MODEL_STATES_RESIDENT = ("loaded", "sleeping")
 
-    Only entries whose ``status.value`` is ``loaded`` or ``sleeping`` count
-    (llama-server reports ``status`` as an object: ``{"value": "loaded",
-    ...}``; some builds use a plain string). ``sleeping`` is included
-    because llama-swap-style servers keep idle-but-resident models in RAM -
-    they are still "geladen" and can answer immediately. A ``status``-less
-    entry counts too: the plain single-model ``/v1/models`` route (llama.cpp
-    without the model router, forks such as Aleph-Alpha's Kolibri build)
-    lists only what is actually loaded and omits the field entirely, so an
-    absent state means resident rather than unknown. The display name is
-    the ``alias`` when the server was started with one, else the ``id``/
-    ``name`` file stem (dots preserved). Returns a de-duplicated, capped
-    list; never raises on malformed input.
+
+def _model_state_of(item: dict) -> str:
+    """Normalised residency state of one ``/v1/models`` entry (v11).
+
+    ``status`` is an object (``{"value": "loaded", ...}``) on llama-server
+    and llama-swap-style builds, a plain string on some others. Returns
+    ``"loaded"``/``"sleeping"`` unchanged, ``"unloaded"`` for any other
+    status (llama-swap's ``not_loaded``, llama.cpp router states such as
+    ``no_empty_slots`` - the model is listed but not serving), and
+    ``"loaded"`` when the field is missing: the plain single-model
+    ``/v1/models`` route (llama.cpp without the model router, forks such as
+    Aleph-Alpha's Kolibri build) lists only what is actually loaded, so an
+    absent state means resident rather than unknown.
+    """
+    status = item.get("status")
+    if status is None:
+        return "loaded"
+    if isinstance(status, dict):
+        state = str(status.get("value", "")).strip().lower()
+    else:
+        state = str(status or "").strip().lower()
+    if not state:
+        return "loaded"
+    return state if state in _MODEL_STATES_RESIDENT else "unloaded"
+
+
+def _models_from_api_json(payload: dict) -> tuple[list, dict]:
+    """Model names from a llama-server ``/v1/models`` body.
+
+    Returns ``(resident_names, states)``:
+
+    * ``resident_names`` - the models that serve right now (status
+      ``loaded``/``sleeping``); this is exactly the v4..v10 ``"models"``
+      list, so older dashboards see the same strings as before.
+    * ``states`` (v11) - ``{display_name: "loaded"|"sleeping"|"unloaded"}``
+      for EVERY model the server listed. A llama-swap/Strata server keeps
+      listing a model after unloading it, and the dashboard names it
+      "(entladen)" instead of showing nothing.
+
+    The display name is the ``alias`` when the server was started with one,
+    else the ``id``/``name`` file stem (dots preserved). Both results are
+    de-duplicated and capped at ``WATCH_MAX_MODELS``; never raises on
+    malformed input.
     """
     data = payload.get("data")
     if not isinstance(data, list):
-        return []
+        return [], {}
     names: list = []
+    states: dict = {}
     for item in data:
         if not isinstance(item, dict):
-            continue
-        status = item.get("status")
-        if status is None:
-            state = ""
-        elif isinstance(status, dict):
-            state = str(status.get("value", "")).lower()
-        else:
-            state = str(status or "").lower()
-        if state and state not in ("loaded", "sleeping"):
             continue
         name = _model_display_name(
             str(item.get("alias") or "").strip()
             or str(item.get("id") or ""))
-        if name and name not in names:
+        if not name or name in states:
+            continue
+        state = _model_state_of(item)
+        states[name] = state
+        if state in _MODEL_STATES_RESIDENT:
             names.append(name)
-        if len(names) >= WATCH_MAX_MODELS:
+        if len(states) >= WATCH_MAX_MODELS:
             break
-    return names
+    return names, states
 
 
 def _fetch_models_and_up(port: int,
-                         api_key: str = "") -> tuple[list, bool]:
-    """``GET http://127.0.0.1:port/v1/models`` -> ``(model names, api_up)``.
+                         api_key: str = "") -> tuple[list, dict, bool]:
+    """``GET http://127.0.0.1:port/v1/models`` -> ``(names, states, api_up)``.
 
     ``api_up`` is True when the endpoint answered 200 with a JSON object -
     the OpenAI-compatible contract holds, whatever software serves the port
     (llama.cpp, Strata, vLLM, Ollama, llama-swap ...). The model list is
-    filtered to resident models (see :func:`_models_from_api_json`); any
-    failure degrades to ``([], False)`` so the dashboard falls back to the
-    command-line model name.
+    split into resident names and the full state map (see
+    :func:`_models_from_api_json`); any failure degrades to
+    ``([], {}, False)`` so the dashboard falls back to the command-line
+    model name.
     """
     status, text = _http_get_loopback(port, "/v1/models",
                                       "application/json", api_key=api_key)
     if status != 200:
-        return [], False
+        return [], {}, False
     try:
         payload = json.loads(text)
     except ValueError:
-        return [], False
+        return [], {}, False
     if not isinstance(payload, dict):
-        return [], False
-    return _models_from_api_json(payload), True
+        return [], {}, False
+    names, states = _models_from_api_json(payload)
+    return names, states, True
 
 
 def _fetch_loaded_models(port: int, api_key: str = "") -> list:
@@ -1437,7 +1475,9 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
         # whether the endpoint answers at all (api_up, protocol v7). Only
         # done for ready entries; failures degrade to no "models" field
         # (the argv-derived "model" above stays as the fallback on the
-        # dashboard).
+        # dashboard). v11 additionally reports "model_states" for every
+        # listed model, so a llama-swap/Strata server that keeps listing an
+        # unloaded model still gets that model named on the dashboard.
         ready = [(e, p) for e, p in port_tasks if e.get("api_port_open")]
         if ready:
             with ThreadPoolExecutor(max_workers=len(ready)) as pool:
@@ -1445,12 +1485,17 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
                                  for e, p in ready}
                 for fut in model_futures:
                     try:
-                        names, api_up = fut.result()
+                        names, states, api_up = fut.result()
                     except Exception:
-                        names, api_up = [], False
+                        names, states, api_up = [], {}, False
                     entry = model_futures[fut]
                     if names:
                         entry["models"] = names
+                    # Only worth sending when it says more than "models"
+                    # does, i.e. when a listed model is not resident.
+                    if any(state not in _MODEL_STATES_RESIDENT
+                           for state in states.values()):
+                        entry["model_states"] = states
                     if api_up:
                         entry["api_up"] = True
             # On top of the model list, read the prompt/generation
@@ -1548,7 +1593,9 @@ def collect_metrics(watch: "list | None" = None,
     (v4), ``model_metrics`` (v5: per-model prompt/generation throughput in
     tokens/s from ``GET /metrics?model=<name>``), the v7 capability fields
     ``api_up``/``api_kind``/``api_features``/``api_info`` and the v9
-    ``requests_active`` count (see :func:`_fetch_api_activity`).
+    ``requests_active`` count (see :func:`_fetch_api_activity`). Entries that
+    list a model which is not resident also get the v11 ``model_states``
+    residency map (see :func:`_models_from_api_json`).
 
     All sizes are bytes, percentages 0-100. psutil is imported lazily so a
     broken/missing psutil in an old build only degrades this command.

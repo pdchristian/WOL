@@ -26,6 +26,7 @@ final class HostServiceProtocolTests: XCTestCase {
               "cpu": 3.2, "ram": 1073741824, "uptime": 300,
               "model": "mistral-7b.gguf", "api_port": 8080, "api_port_open": true,
               "models": ["mistral-7b.gguf"],
+              "model_states": { "mistral-7b.gguf": "loaded", "kolibri-1.1-256k": "unloaded" },
               "model_metrics": {
                 "mistral-7b.gguf": { "prompt_tps": 261.15, "predicted_tps": 26.65, "total_tokens": 77427 }
               }
@@ -52,10 +53,14 @@ final class HostServiceProtocolTests: XCTestCase {
         XCTAssertEqual(llama.modelMetrics["mistral-7b.gguf"]!.promptTps!, 261.15, accuracy: 0.001)
         XCTAssertEqual(llama.modelMetrics["mistral-7b.gguf"]!.predictedTps!, 26.65, accuracy: 0.001)
         XCTAssertEqual(llama.modelMetrics["mistral-7b.gguf"]!.totalTokens!, 77427.0, accuracy: 0.001)
+        // v11: jedes gelistete Modell mit Status — auch ein entladenes.
+        XCTAssertEqual(llama.modelStates["mistral-7b.gguf"], "loaded")
+        XCTAssertEqual(llama.modelStates["kolibri-1.1-256k"], "unloaded")
         let notepad = m.processes["notepad.exe"]!
         XCTAssertEqual(notepad.running, false)
         XCTAssertNil(notepad.pid)
         XCTAssertTrue(notepad.modelMetrics.isEmpty)
+        XCTAssertTrue(notepad.modelStates.isEmpty)
     }
 
     func testMetricsMinimalResponse() throws {

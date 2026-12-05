@@ -10,16 +10,27 @@ Layout (top to bottom):
    primary scan button, progress bar and a results panel whose rows show
    a status dot, the hostname and a mono line "IPv4 · MAC" with an
    "Hinzufügen" button.
+3. Section "Inferenz-Erreichbarkeit": probes every watched API port
+   **from this machine** (:class:`wol_app.metrics_worker.InferenceCheckWorker`)
+   and shows per device whether the port is reachable, whether the configured
+   API key is accepted and whether ``/metrics`` is readable — the three things
+   the Host Service's own loopback measurement cannot answer. Results are
+   stored via :meth:`wol_app.config.ConfigManager.set_inference_check` and drive
+   the red struck-through bolt in the devices view.
 
 All persistence goes through the shared ``ConfigManager``; the modern
 ``ModernDeviceDialog`` is used for add/edit, while workers and helpers come
-from ``ScanWorker``, :mod:`wol_app.app_core` and :mod:`wol_app.device_io`.
+from ``ScanWorker``, :mod:`wol_app.app_core`, :mod:`wol_app.device_io` and
+:mod:`wol_app.inference_probe`.
 """
 
+from datetime import datetime
 from typing import Any
 
 from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
+    QApplication,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -38,6 +49,14 @@ from wol_app.app_core import (
     release_finished_thread,
 )
 from wol_app.device_io import export_devices, import_devices
+from wol_app.inference_probe import (
+    is_unreachable,
+    mask_key,
+    verdict_severity,
+    watch_port,
+    watch_signature,
+)
+from wol_app.metrics_worker import InferenceCheckWorker
 from wol_app.network_scanner import (
     get_dns_servers_for_interface,
     get_local_interfaces,
@@ -187,10 +206,358 @@ class DeviceRow(QWidget):
         self.delete_btn.setToolTip(Translations.tr("device_manager.button.delete"))
 
 
+#: Reachability verdict -> (status dot, verdict label) QSS object names.
+#: Green = all steps measured clean. Amber (``dotUnknown`` is the amber token)
+#: = a note the user can act on without a network fix: no key configured,
+#: unreadable ``/metrics``, a rejected key, a server that refuses the device
+#: name, or a watched service that is simply not started on the target.
+#: Red = this machine cannot use the endpoint at all — the state that also
+#: turns the bolt in the devices view red-struck ("blocked").
+_VERDICT_STYLE = {
+    "ok": ("dotOnline", "inferOk"),
+    "open_no_key": ("dotUnknown", "inferNote"),
+    "metrics_unreadable": ("dotUnknown", "inferNote"),
+    "key_missing": ("dotUnknown", "inferNote"),
+    "key_rejected": ("dotUnknown", "inferNote"),
+    "host_reject": ("dotUnknown", "inferNote"),
+    "host_unknown": ("dotUnknown", "inferNote"),
+    "not_started": ("dotUnknown", "inferNote"),
+    "not_api": ("dotOffline", "inferBad"),
+    "unresolved": ("dotOffline", "inferBad"),
+    "blocked_net": ("dotOffline", "inferBad"),
+    "blocked": ("dotOffline", "inferBad"),   # verdict name written by 2.7.0
+}
+
+#: The three marks of the detail sheet. Text, not colour: the same sheet is
+#: copied into the clipboard report and must read the same in both display
+#: modes (and for colour-blind users).
+_MARK_OK, _MARK_BAD, _MARK_NA = "✓", "✕", "–"
+
+
+def _repolish(widget: QWidget) -> None:
+    """Re-apply the stylesheet after an objectName change."""
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+
+
+def _set_style_name(widget: QWidget, name: str) -> None:
+    """Point *widget* at the QSS rule of *name* (re-polish when it changed)."""
+    if widget.objectName() != name:
+        widget.setObjectName(name)
+        _repolish(widget)
+
+
+def verdict_label(verdict: str) -> str:
+    """Translated one-liner for a verdict ("" = nothing measured yet)."""
+    if not verdict:
+        return "—"
+    return Translations.tr(f"modern.manage.infer.verdict.{verdict}")
+
+
+def worst_port_entry(result: "dict | None") -> dict:
+    """The per-port probe result that decided a device verdict ({} = none).
+
+    The hints are per-port text, so the tooltip of a device row needs the one
+    port whose verdict the device summary picked — not simply the first port.
+    """
+    ports = (result or {}).get("ports") or {}
+    worst: dict = {}
+    for res in ports.values():
+        if isinstance(res, dict) and (
+                not worst
+                or verdict_severity(str(res.get("verdict", "")))
+                > verdict_severity(str(worst.get("verdict", "")))):
+            worst = res
+    return worst
+
+
+def verdict_hint(verdict: str, ip: str = "", port: int = 0,
+                 address: str = "") -> str:
+    """What to check for a verdict — the actionable half of the feature.
+
+    *address* is the numeric address a name-bound server answered under (see
+    the ``host_reject`` verdict), so the hint can name what to type instead.
+    """
+    if not verdict:
+        return ""
+    return Translations.tr(
+        f"modern.manage.infer.hint.{verdict}", ip=ip, port=port,
+        address=address)
+
+
+def host_step_text(facts: "dict | None", host_ok: bool) -> str:
+    """One line of what the **target** reports about the watched port.
+
+    This is the half the Host Service measures and this PC cannot see: is the
+    watched process running, is its API port listening *there*. It is what
+    turns "the port did not answer" into either "service not started" or
+    "service started, but not reachable over the network".
+    """
+    if not isinstance(facts, dict) or not facts:
+        if not host_ok:
+            return Translations.tr("modern.manage.infer.step.host.noanswer")
+        return Translations.tr("modern.manage.infer.step.host.noreport")
+    run = Translations.tr(
+        "modern.manage.infer.step.host.running" if facts.get("running")
+        else "modern.manage.infer.step.host.stopped")
+    port = Translations.tr(
+        "modern.manage.infer.step.host.listening" if facts.get("api_port_open")
+        else "modern.manage.infer.step.host.closed")
+    return f"{run} · {port}"
+
+
+def probe_step_lines(result: dict, host: str = "",
+                     host_ok: bool = True) -> "list[tuple[str, str, str]]":
+    """``(mark, step label, detail)`` for the steps of one probed port.
+
+    Shared by the detail sheet and the copied report, so both say exactly the
+    same thing. *result* is one entry of
+    :func:`wol_app.inference_probe.probe_endpoint`; *host_ok* says whether the
+    Host Service of the device answered at all (a fact the report needs even
+    when no port facts came back).
+    """
+    tcp = str(result.get("tcp", ""))
+    status = result.get("status")
+    key = str(result.get("key", "-"))
+    metrics = str(result.get("metrics", "skipped"))
+    ms = result.get("ms") or {}
+    facts = result.get("host") if isinstance(result.get("host"), dict) else {}
+
+    def _ms(phase: str) -> str:
+        value = ms.get(phase)
+        return f"{value} ms" if isinstance(value, int) else ""
+
+    def _joined(*parts: str) -> str:
+        return " · ".join(p for p in parts if p)
+
+    if facts:
+        host_mark = _MARK_OK if facts.get("api_port_open") else _MARK_NA
+    else:
+        host_mark = _MARK_NA
+    host_detail = host_step_text(facts, host_ok)
+
+    address_mark = _MARK_BAD if tcp == "unresolved" else _MARK_OK
+    if tcp == "ok":
+        tcp_mark, tcp_detail = _MARK_OK, _ms("tcp")
+    elif tcp == "timeout":
+        elapsed = _ms("tcp")
+        tcp_mark = _MARK_BAD
+        tcp_detail = f"timeout ({elapsed})" if elapsed else "timeout"
+    elif tcp in ("refused", "error"):
+        tcp_mark, tcp_detail = _MARK_BAD, tcp
+    else:
+        tcp_mark, tcp_detail = _MARK_NA, ""
+
+    if status == 200:
+        http_mark, http_detail = _MARK_OK, _joined("200", _ms("http"))
+    elif status is None:
+        http_mark, http_detail = (_MARK_NA if tcp != "ok" else _MARK_BAD, "")
+    else:
+        http_mark, http_detail = _MARK_BAD, _joined(str(status), _ms("http"))
+
+    key_mark = {"ok": _MARK_OK, "open": _MARK_OK,
+                "rejected": _MARK_BAD, "missing": _MARK_BAD}.get(key, _MARK_NA)
+    key_detail = {"ok": str(result.get("key_mask", "")),
+                  "open": "",
+                  "rejected": "401", "missing": "401"}.get(key, "")
+
+    if metrics == "ok":
+        metrics_mark, metrics_detail = _MARK_OK, _ms("metrics")
+    elif metrics == "unreadable":
+        metrics_mark, metrics_detail = _MARK_BAD, ""
+    else:
+        metrics_mark, metrics_detail = _MARK_NA, ""
+
+    return [
+        (host_mark, Translations.tr("modern.manage.infer.step.host"),
+         host_detail),
+        # A rejected name is shown where it belongs: the name this PC used, and
+        # the address that did answer under it (host_reject).
+        (address_mark, Translations.tr("modern.manage.infer.step.address"),
+         _joined(host, str(result.get("address", "")))),
+        (tcp_mark, Translations.tr("modern.manage.infer.step.tcp"), tcp_detail),
+        (http_mark, Translations.tr("modern.manage.infer.step.http"), http_detail),
+        (key_mark, Translations.tr("modern.manage.infer.step.key"), key_detail),
+        (metrics_mark, Translations.tr("modern.manage.infer.step.metrics"),
+         metrics_detail),
+    ]
+
+
+class InferenceCheckRow(QWidget):
+    """One watch-configured device in the reachability section.
+
+    Layout mirrors :class:`DeviceRow`: dot · name / mono IP · ports · masked
+    key — verdict label — details tile. The dot and the label are repainted by
+    :meth:`set_result`; while nothing is measured the label shows an em dash.
+    """
+
+    details_requested = pyqtSignal(str)  # device id
+
+    def __init__(self, device: dict, ports: "list[int]", api_key: str,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.device_id: str = device["id"]
+        self.name: str = device.get("name", "") or self.device_id
+        self.ip: str = device.get("ip", "")
+        self.ports: list[int] = list(ports)
+        self.api_key: str = api_key
+        self.result: dict = {}
+        self.setObjectName("deviceRow")
+        self.setFixedHeight(ROW_HEIGHT)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 10, 18, 10)
+        layout.setSpacing(14)
+
+        self.dot = QLabel()
+        self.dot.setObjectName("dotUnknown")
+        self.dot.setFixedSize(10, 10)
+        layout.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        info = QVBoxLayout()
+        info.setSpacing(2)
+        self.title = QLabel(self.name)
+        self.title.setObjectName("rowTitle")
+        mono_parts = [self.ip, " ".join(f":{p}" for p in self.ports)]
+        if api_key:
+            mono_parts.append(mask_key(api_key))
+        self.mono = QLabel(" · ".join(p for p in mono_parts if p))
+        self.mono.setObjectName("rowMono")
+        info.addWidget(self.title)
+        info.addWidget(self.mono)
+        layout.addLayout(info)
+
+        layout.addStretch()
+
+        self.verdict = QLabel("—")
+        self.verdict.setObjectName("inferNote")
+        layout.addWidget(self.verdict, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.details_btn = QPushButton("ℹ️")
+        self.details_btn.setObjectName("tileButton")
+        self.details_btn.setFixedSize(36, 36)
+        self.details_btn.setEnabled(False)
+        self.details_btn.setToolTip(
+            Translations.tr("modern.manage.infer.details"))
+        self.details_btn.clicked.connect(
+            lambda: self.details_requested.emit(self.device_id))
+        layout.addWidget(self.details_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    # ── Result ───────────────────────────────────────────────────────────
+
+    def set_result(self, result: "dict | None") -> None:
+        """Paint one probe outcome (``probe_device()`` output, or None)."""
+        self.result = result if isinstance(result, dict) else {}
+        verdict = str(self.result.get("verdict", ""))
+        dot_name, label_name = _VERDICT_STYLE.get(
+            verdict, ("dotUnknown", "inferNote"))
+        _set_style_name(self.dot, dot_name)
+        _set_style_name(self.verdict, label_name)
+        self.verdict.setText(verdict_label(verdict))
+        self.verdict.setToolTip(self._tooltip())
+        self.details_btn.setEnabled(bool(self.result.get("ports")))
+
+    def _tooltip(self) -> str:
+        """Per-port verdicts plus the remediation hint of the worst one."""
+        ports = self.result.get("ports") or {}
+        lines = [
+            f":{port} — {verdict_label(str(res.get('verdict', '')))}"
+            for port, res in sorted(ports.items(), key=lambda kv: int(kv[0]))
+            if isinstance(res, dict)
+        ]
+        worst = worst_port_entry(self.result)
+        hint = verdict_hint(str(self.result.get("verdict", "")), self.ip,
+                            self.ports[0] if self.ports else 0,
+                            address=str(worst.get("address", "")))
+        if hint:
+            lines.append(hint)
+        return "\n".join(lines)
+
+    def retranslate(self) -> None:
+        self.details_btn.setToolTip(
+            Translations.tr("modern.manage.infer.details"))
+        if self.result:
+            self.verdict.setText(verdict_label(
+                str(self.result.get("verdict", ""))))
+            self.verdict.setToolTip(self._tooltip())
+
+
+class InferenceDetailsDialog(QDialog):
+    """Detail sheet of one device: six steps per port + what to fix.
+
+    The point of the sheet is the contrast the Host Service cannot show: what
+    the target sees of its own API (loopback, reported by the bolt) versus what
+    **this PC** sees over the LAN. That line plus the concrete commands to
+    check are why this exists at all.
+    """
+
+    def __init__(self, row: InferenceCheckRow, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(Translations.tr(
+            "modern.manage.infer.detail.title", device=row.name))
+        self.setMinimumWidth(620)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 16, 18, 16)
+        outer.setSpacing(12)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setSpacing(10)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+
+        ports = row.result.get("ports") or {}
+        for port_key, res in sorted(ports.items(), key=lambda kv: int(kv[0])):
+            if not isinstance(res, dict):
+                continue
+            head = QLabel(f":{port_key} · {verdict_label(str(res.get('verdict', '')))}")
+            head.setObjectName("rowTitle")
+            body_layout.addWidget(head)
+            for mark, label, detail in probe_step_lines(
+                    res, row.ip, host_ok=bool(row.result.get("host_ok"))):
+                text = f"{mark}  {label}"
+                if detail:
+                    text += f" — {detail}"
+                line = QLabel(text)
+                line.setObjectName("rowMono")
+                body_layout.addWidget(line)
+            hint = verdict_hint(str(res.get("verdict", "")), row.ip,
+                                int(port_key),
+                                address=str(res.get("address", "")))
+            if hint:
+                hint_label = QLabel(hint)
+                hint_label.setObjectName("fieldHint")
+                hint_label.setWordWrap(True)
+                body_layout.addWidget(hint_label)
+            sep = QWidget()
+            sep.setObjectName("rowSeparator")
+            sep.setFixedHeight(1)
+            body_layout.addWidget(sep)
+
+        if not ports:
+            empty = QLabel(Translations.tr("modern.manage.infer.info.initial"))
+            empty.setObjectName("pageSubtitle")
+            empty.setWordWrap(True)
+            body_layout.addWidget(empty)
+
+        close = QPushButton(Translations.tr("dialog.button.close"))
+        close.setObjectName("primaryButton")
+        close.clicked.connect(self.accept)
+        outer.addWidget(close)
+
+
 class ManageView(QWidget):
     """The modern "Verwalten" screen."""
 
     devices_changed = pyqtSignal()  # device list changed (add/delete/import)
+
+    # A reachability check finished — the main window lets the devices view
+    # re-derive its bolts so the new "blocked" state shows without a restart.
+    inference_check_changed = pyqtSignal()
 
     def __init__(self, config_manager: Any, parent=None) -> None:
         super().__init__(parent)
@@ -201,6 +568,17 @@ class ManageView(QWidget):
         self._status_thread: QThread | None = None
         self._status_worker: StatusWorker | None = None
         self._scan_results: list[dict] = []
+        # Inference reachability (section 3): one probe worker per run, results
+        # cached per device so the rows can be rebuilt (language switch, device
+        # edit) without probing again, and _infer_checked makes the automatic
+        # first run happen once per session.
+        self._infer_thread: QThread | None = None
+        self._infer_worker: InferenceCheckWorker | None = None
+        self._infer_results: dict[str, dict] = {}
+        self._infer_rows: dict[str, InferenceCheckRow] = {}
+        self._infer_targets_map: dict[str, dict] = {}
+        self._infer_done = 0
+        self._infer_checked = False
 
         self._setup_ui()
         self._refresh_device_list()
@@ -345,6 +723,54 @@ class ManageView(QWidget):
         self.results_layout.setContentsMargins(0, 0, 0, 0)
         self.results_layout.setSpacing(0)
         layout.addWidget(self.results_panel)
+        layout.addSpacing(18)
+
+        # ── Section 3: Inferenz-Erreichbarkeit ──
+        # Measured FROM THIS PC — the deliberate counterpart of the Host
+        # Service's loopback probes, which cannot see firewalls, a
+        # 127.0.0.1-only bind or a wrong port (see wol_app/inference_probe.py).
+        self.infer_heading = QLabel(Translations.tr("modern.manage.infer.title"))
+        self.infer_heading.setObjectName("sectionHeading")
+        layout.addWidget(self.infer_heading)
+
+        self.infer_subtitle = QLabel(Translations.tr("modern.manage.infer.subtitle"))
+        self.infer_subtitle.setObjectName("pageSubtitle")
+        self.infer_subtitle.setWordWrap(True)
+        layout.addWidget(self.infer_subtitle)
+
+        infer_actions = QHBoxLayout()
+        infer_actions.setSpacing(10)
+        self.infer_btn = QPushButton(Translations.tr("modern.manage.infer.button.run"))
+        self.infer_btn.setObjectName("primaryButton")
+        self.infer_btn.clicked.connect(self._start_inference_check)
+        infer_actions.addWidget(self.infer_btn)
+
+        self.infer_copy_btn = QPushButton(
+            Translations.tr("modern.manage.infer.button.copy"))
+        self.infer_copy_btn.setObjectName("smallButton")
+        self.infer_copy_btn.setEnabled(False)
+        self.infer_copy_btn.clicked.connect(self._copy_inference_report)
+        infer_actions.addWidget(self.infer_copy_btn)
+        infer_actions.addStretch()
+        layout.addLayout(infer_actions)
+
+        self.infer_info = QLabel(Translations.tr("modern.manage.infer.info.initial"))
+        self.infer_info.setObjectName("pageSubtitle")
+        layout.addWidget(self.infer_info)
+
+        self.infer_summary = QLabel("")
+        self.infer_summary.setObjectName("pageSubtitle")
+        layout.addWidget(self.infer_summary)
+
+        self.infer_panel = QWidget()
+        self.infer_panel.setObjectName("panel")
+        self.infer_panel.setVisible(False)
+        self.infer_list_layout = QVBoxLayout(self.infer_panel)
+        self.infer_list_layout.setContentsMargins(0, 0, 0, 0)
+        self.infer_list_layout.setSpacing(0)
+        layout.addWidget(self.infer_panel)
+
+        self._refresh_infer_rows()
         layout.addStretch()
 
     def retranslate(self) -> None:
@@ -362,6 +788,14 @@ class ManageView(QWidget):
         for i in range(self.results_layout.count()):
             w = self.results_layout.itemAt(i).widget()
             if isinstance(w, ScanResultRow):
+                w.retranslate()
+        self.infer_heading.setText(Translations.tr("modern.manage.infer.title"))
+        self.infer_subtitle.setText(Translations.tr("modern.manage.infer.subtitle"))
+        self.infer_btn.setText(Translations.tr("modern.manage.infer.button.run"))
+        self.infer_copy_btn.setText(Translations.tr("modern.manage.infer.button.copy"))
+        for i in range(self.infer_list_layout.count()):
+            w = self.infer_list_layout.itemAt(i).widget()
+            if isinstance(w, InferenceCheckRow):
                 w.retranslate()
         # Rebuild device rows so status/tooltip texts use the new language
         self._refresh_device_list()
@@ -588,6 +1022,10 @@ class ManageView(QWidget):
         )
         if reply == QMessageBox.StandardButton.Yes:
             self.config.remove_device(device_id)
+            # A verdict belongs to a device entry — drop it, otherwise the id
+            # lives on in ui.inference_check forever.
+            self.config.clear_inference_check(device_id)
+            self._infer_results.pop(device_id, None)
             self._on_devices_changed()
 
     def _export_devices(self) -> None:
@@ -600,7 +1038,281 @@ class ManageView(QWidget):
     def _on_devices_changed(self) -> None:
         self._refresh_device_list()
         self.refresh_statuses()
+        self._refresh_infer_rows()
         self.devices_changed.emit()
+
+    # ── Inferenz-Erreichbarkeit ──────────────────────────────────────────
+    #
+    # The Host Service measures the inference API over loopback ON THE TARGET,
+    # so the bolt in the devices view can never notice a host firewall, an API
+    # bound to 127.0.0.1 only, a wrong port or a key the server rejects. This
+    # section asks the same questions from the machine running the app; the
+    # answer is stored per device and turns the bolt red-struck ("blocked").
+
+    def _infer_targets(self) -> list:
+        """Devices worth probing: enabled, an address, a watched API port **and
+        Host Service credentials**.
+
+        The credentials are not a nicety: without the target's own answer
+        (``resolve_host_facts``) a failed connect cannot be told apart from a
+        service that never started, so the check would report a guess. Devices
+        without a Host Service are therefore not probed at all and named in the
+        info line instead.
+        """
+        targets = []
+        for device in self.config.get_devices():
+            if not device.get("enabled", True):
+                continue
+            ip = device.get("ip", "")
+            if not ip:
+                continue
+            entries = self.config.get_device_watch_processes(device)
+            ports = sorted({p for p in (watch_port(e) for e in entries) if p})
+            if not ports:
+                continue
+            if not self._has_host_service(device):
+                continue
+            targets.append({
+                "id": device["id"],
+                "ip": ip,
+                "ports": ports,
+                "api_key": self.config.get_device_api_key(device),
+                "sig": watch_signature(entries),
+                "watch": entries,
+                "username": device.get("username", ""),
+                "password": device.get("password", ""),
+            })
+        return targets
+
+    def _skipped_without_host_service(self) -> list:
+        """Devices that watch a port but have no Host Service credentials."""
+        skipped = []
+        for device in self.config.get_devices():
+            if not device.get("enabled", True) or not device.get("ip", ""):
+                continue
+            entries = self.config.get_device_watch_processes(device)
+            if not any(watch_port(e) for e in entries):
+                continue
+            if not self._has_host_service(device):
+                skipped.append(device)
+        return skipped
+
+    @staticmethod
+    def _has_host_service(device: dict) -> bool:
+        """True when the Host Service of *device* can be asked (user + password).
+
+        Same gate the inference sweep uses in the devices view: without both
+        credentials every ``metrics`` request is rejected by the service, so
+        its answer — and with it the whole diagnosis — is unavailable.
+        """
+        return bool(device.get("username", "") and device.get("password", ""))
+
+    def _refresh_infer_rows(self) -> None:
+        """Rebuild the rows from the current device list, keeping verdicts.
+
+        Called on startup, after a device edit and on a language switch, so the
+        port list of a row always matches the device entry while a finished
+        check stays visible.
+        """
+        targets = self._infer_targets()
+        while self.infer_list_layout.count():
+            item = self.infer_list_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self._infer_rows = {}
+        for idx, target in enumerate(targets):
+            device = self.config.get_device_by_id(target["id"]) or {}
+            row = InferenceCheckRow(device, target["ports"], target["api_key"])
+            row.details_requested.connect(self._show_inference_details)
+            row.set_result(self._infer_results.get(target["id"]))
+            self.infer_list_layout.addWidget(row)
+            self._infer_rows[target["id"]] = row
+            if idx < len(targets) - 1:
+                sep = QWidget()
+                sep.setObjectName("rowSeparator")
+                sep.setFixedHeight(1)
+                self.infer_list_layout.addWidget(sep)
+        nohost = self._skipped_without_host_service()
+        self.infer_panel.setVisible(bool(targets))
+        if not targets:
+            self.infer_info.setText(Translations.tr(
+                "modern.manage.infer.info.nohost" if nohost
+                else "modern.manage.infer.info.none"))
+        self._update_infer_summary()
+
+    def _start_inference_check(self) -> None:
+        """Probe every watched API port of every device (single-flight)."""
+        if HEADLESS_MODE:
+            return
+        if self._infer_thread is not None and self._infer_thread.isRunning():
+            return  # single-flight: never stack checks
+        targets = self._infer_targets()
+        if not targets:
+            self.infer_info.setText(
+                Translations.tr("modern.manage.infer.info.none"))
+            return
+        self._infer_checked = True
+        # Keep the verdicts of devices that are not probed this round, but drop
+        # the ones being re-measured so a stale row cannot hide a new failure.
+        self._infer_targets_map = {t["id"]: t for t in targets}
+        for device_id in self._infer_targets_map:
+            self._infer_results.pop(device_id, None)
+        self._refresh_infer_rows()
+        self._infer_done = 0
+        self.infer_btn.setEnabled(False)
+        self.infer_info.setText(Translations.tr(
+            "modern.manage.infer.info.running", current=0, total=len(targets)))
+
+        self._infer_worker = InferenceCheckWorker(targets)
+        thread = QThread()
+        self._infer_thread = thread
+        self._infer_worker.moveToThread(thread)
+        thread.started.connect(self._infer_worker.run)
+        # One device repaints as soon as IT is through — a blocked endpoint
+        # burns its full timeout while the reachable ones are already answered.
+        self._infer_worker.device_ready.connect(self._on_inference_ready)
+        self._infer_worker.finished.connect(self._on_inference_finished)
+        self._infer_worker.finished.connect(thread.quit)
+
+        thread.finished.connect(
+            lambda t=thread, w=self._infer_worker: self._infer_thread_done(t, w))
+        thread.start()
+
+    def _infer_thread_done(self, thread: QThread, worker: QObject) -> None:
+        """Release *thread*; only the newest check may re-enable the button."""
+        if release_finished_thread(self, "_infer_thread", thread, worker):
+            self.infer_btn.setEnabled(True)
+
+    def _on_inference_ready(self, device_id: str, result: object) -> None:
+        """One device answered: repaint its row and store the verdict."""
+        result = result if isinstance(result, dict) else {}
+        self._infer_results[device_id] = result
+        target = self._infer_targets_map.get(device_id, {})
+        self.config.set_inference_check(device_id, result, target.get("sig", ""))
+        row = self._infer_rows.get(device_id)
+        if row is not None:
+            row.set_result(result)
+        self._infer_done += 1
+        total = len(self._infer_targets_map) or self._infer_done
+        self.infer_info.setText(Translations.tr(
+            "modern.manage.infer.info.running",
+            current=self._infer_done, total=total))
+        self._update_infer_summary()
+
+    def _on_inference_finished(self, results: list) -> None:
+        """Check complete: timestamp line, report button, log, bolt refresh."""
+        self.infer_btn.setEnabled(True)
+        stamp = datetime.now().strftime("%d.%m.%Y %H:%M")
+        self.infer_info.setText(
+            Translations.tr("modern.manage.infer.info.done", time=stamp))
+        self.infer_copy_btn.setEnabled(bool(self._infer_results))
+        self._log_inference_check()
+        # The devices view re-derives its badges, so a newly blocked endpoint
+        # shows its red struck bolt without restarting the app.
+        self.inference_check_changed.emit()
+
+    def _update_infer_summary(self) -> None:
+        """One counters line: reachable · key problems · not started · unreachable."""
+        if not self._infer_results:
+            self.infer_summary.setText("")
+            return
+        ok = key_bad = not_started = unreachable = 0
+        for result in self._infer_results.values():
+            verdict = str(result.get("verdict", ""))
+            if is_unreachable(verdict):
+                unreachable += 1
+            elif verdict in ("key_missing", "key_rejected"):
+                key_bad += 1
+            elif verdict == "not_started":
+                # Amber on purpose: a switched-off inference server is not a
+                # reachability problem, and counting it as one was the very
+                # complaint this split answers.
+                not_started += 1
+            elif verdict:
+                ok += 1
+        self.infer_summary.setText(Translations.tr(
+            # "keys", not "key": Translations.tr() takes the key name itself as
+            # its first positional argument, so a "key" placeholder would clash.
+            "modern.manage.infer.summary",
+            ok=ok, keys=key_bad, off=not_started, bad=unreachable))
+
+    def _show_inference_details(self, device_id: str) -> None:
+        row = self._infer_rows.get(device_id)
+        if row is None:
+            return
+        InferenceDetailsDialog(row, parent=self).exec()
+
+    def _build_inference_report(self) -> str:
+        """Plain-text report of the last check (clipboard, not the log store).
+
+        Translated on purpose — the log store strips non-ASCII, so a German
+        hint would arrive mangled there; the clipboard has no such limit and
+        this is what gets pasted into a forum post or a ticket.
+        """
+        if not self._infer_results:
+            return ""
+        stamp = datetime.now().strftime("%d.%m.%Y %H:%M")
+        lines = [Translations.tr("modern.manage.infer.report", time=stamp)]
+        for row in self._infer_rows.values():
+            ports = row.result.get("ports") or {}
+            if not ports:
+                continue
+            lines.append("")
+            lines.append(f"{row.name} · {row.ip}")
+            for port_key, res in sorted(ports.items(), key=lambda kv: int(kv[0])):
+                if not isinstance(res, dict):
+                    continue
+                lines.append(
+                    f"  :{port_key} — {verdict_label(str(res.get('verdict', '')))}")
+                for mark, label, detail in probe_step_lines(
+                        res, row.ip, host_ok=bool(row.result.get("host_ok"))):
+                    text = f"    {mark} {label}"
+                    if detail:
+                        text += f" — {detail}"
+                    lines.append(text)
+                hint = verdict_hint(str(res.get("verdict", "")), row.ip,
+                                    int(port_key),
+                                    address=str(res.get("address", "")))
+                if hint:
+                    lines.append(f"    → {hint}")
+        return "\n".join(lines)
+
+    def _copy_inference_report(self) -> None:
+        report = self._build_inference_report()
+        if not report:
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(report)
+
+    def _log_inference_check(self) -> None:
+        """One log entry per check — ASCII only, ``add_log`` strips the rest.
+
+        Kept to a single line for the same reason: the checks run automatically
+        when the screen is opened, and the log holds only the last 100 entries.
+        The human-readable, translated version goes to the clipboard report.
+        """
+        if not self._infer_results:
+            return
+        verdicts = [str(r.get("verdict", ""))
+                    for r in self._infer_results.values()]
+        ok = sum(1 for v in verdicts if v and not is_unreachable(v))
+        total = len(verdicts)
+        detail = ", ".join(
+            f"{(self.config.get_device_by_id(d) or {}).get('ip', d)}="
+            f"{r.get('verdict', '?')}"
+            for d, r in self._infer_results.items())
+        if any(is_unreachable(str(r.get("verdict", "")))
+               for r in self._infer_results.values()):
+            status = "ERROR"
+        elif ok == total:
+            status = "SUCCESS"
+        else:
+            status = "WARNING"
+        self.config.add_log("INFERENZ-CHECK", "INFER", status,
+                            f"{ok}/{total} api ports ok from this pc: "
+                            f"{detail}"[:200])
 
     # ── Status checks ────────────────────────────────────────────────────
 
@@ -635,12 +1347,21 @@ class ManageView(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().showEvent(event)
         self.refresh_statuses()
+        # Once per session, the first time the screen is opened: the verdict is
+        # what makes the device-list bolt meaningful, and a check nobody asked
+        # for must not become a poller (unlike the metrics sweep, these probes
+        # are TCP connects from this machine).
+        if not self._infer_checked:
+            self._start_inference_check()
 
     def cancel_workers(self) -> None:
         """Cancel background work on window close (mirrors MainWindow)."""
         if self._status_worker is not None:
             self._status_worker.cancel()
-        for thread in (self._scan_thread, self._status_thread):
+        if self._infer_worker is not None:
+            self._infer_worker.cancel()
+        for thread in (self._scan_thread, self._status_thread,
+                       self._infer_thread):
             if thread is not None and thread.isRunning():
                 thread.quit()
                 thread.wait(2000)

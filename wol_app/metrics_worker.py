@@ -202,6 +202,107 @@ class InferenceSweepWorker(QObject):
         self.finished.emit(ordered)
 
 
+class InferenceCheckWorker(QObject):
+    """Probe the watched inference ports of many devices **from this machine**.
+
+    The counterpart of :class:`InferenceSweepWorker` for the reachability
+    check on the Verwalten screen: the sweep asks the Host Service (which
+    probes loopback on the target), this worker opens its own TCP + HTTP
+    connections to ``ip:port`` — so a firewall, a ``127.0.0.1``-only bind, a
+    wrong port or a rejected key become visible.
+
+    One worker per device (its ports run in sequence inside one thread),
+    bounded by ``MAX_CONCURRENT``. Every probe is time-bounded
+    (:data:`wol_app.inference_probe.CONNECT_TIMEOUT_S` /
+    :data:`~wol_app.inference_probe.HTTP_TIMEOUT_S`), so a fully blocked
+    device costs a few seconds and cannot stall the rest — like the sweep,
+    ``cancel`` only stops collecting results.
+
+    Each device is first asked about **itself** (:func:`wol_app.inference_probe
+    .resolve_host_facts`, i.e. one ``metrics`` request to its Host Service).
+    Those facts are what separate "the watched service does not run there" from
+    "it runs there but this machine cannot reach it" — a TCP failure alone
+    cannot tell the two apart, and only the first one is a network problem.
+
+    Target dicts: ``{"id", "ip", "ports": [int], "api_key", "sig",
+    "username", "password", "watch"}``; the emitted result is
+    :func:`wol_app.inference_probe.probe_device` output with ``sig`` copied in,
+    which is what :meth:`wol_app.config.ConfigManager.set_inference_check`
+    stores.
+    """
+
+    # Emits list of (device_id, result_dict) in target order.
+    finished = pyqtSignal(list)
+
+    # Emits (device_id, result_dict) as soon as that device is through — the
+    # reachable ones repaint while the blocked ones burn their timeouts.
+    device_ready = pyqtSignal(str, object)
+
+    # Fewer threads than the metrics sweep: a blocked endpoint burns the whole
+    # 2 s connect timeout, and 4 parallel probes per device are enough to keep
+    # a check of a normal watch list in the low seconds.
+    MAX_CONCURRENT = 4
+
+    def __init__(self, targets: "list[dict]") -> None:
+        super().__init__()
+        self.targets = targets
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        """Stop collecting results (in-flight probes finish on timeout)."""
+        self._cancelled = True
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled
+
+    def run(self) -> None:
+        import concurrent.futures
+
+        from wol_app.inference_probe import probe_device, resolve_host_facts
+
+        if self._cancelled or not self.targets:
+            self.finished.emit([])
+            return
+
+        def _probe(target: dict) -> dict:
+            # The target's own view first: without it a TCP failure can only be
+            # called "unknown", and "not started" vs. "not reachable" is the
+            # distinction the whole section exists for. ``get_metrics`` is the
+            # module-level import so a test (or a future retry wrapper) can
+            # swap it in one place.
+            facts = resolve_host_facts(
+                target.get("ip", ""), target.get("username", ""),
+                target.get("password", ""), target.get("watch") or None,
+                target.get("api_key", ""), get_metrics=get_metrics)
+            result = probe_device(target, target.get("ports") or [],
+                                  host_facts=facts)
+            result["sig"] = str(target.get("sig", ""))
+            return result
+
+        results: dict[str, dict] = {}
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(self.MAX_CONCURRENT, len(self.targets))
+        ) as pool:
+            futures = {pool.submit(_probe, t): t["id"] for t in self.targets}
+            for future in concurrent.futures.as_completed(futures):
+                if self._cancelled:
+                    break
+                device_id = futures[future]
+                try:
+                    results[device_id] = future.result()
+                except Exception:
+                    results[device_id] = {"verdict": "", "ports": {}, "sig": ""}
+                self.device_ready.emit(device_id, results[device_id])
+
+        if self._cancelled:
+            return  # view closed — do not signal into a dying view
+        self.finished.emit([
+            (t["id"], results.get(t["id"], {"verdict": "", "ports": {}}))
+            for t in self.targets if t["id"] in results
+        ])
+
+
 class BatchWorker(_CancellableWorker):
     """Run one batch script on the WOL Host Service of one device."""
 

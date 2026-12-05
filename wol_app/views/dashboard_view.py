@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -126,23 +127,70 @@ def _watch_icon(entry: str) -> str:
     return "🦙" if "llama" in entry.lower() else "⚙️"
 
 
-def _model_names(info: dict) -> list[str]:
-    """Loaded model names for one watched-process entry (dashboard order).
+# v11: ``model_states`` also lists models the server knows but did not load.
+# Resident = in memory; everything else gets the localized "(entladen)" tag so
+# a running service never shows up model-less.
+_MODEL_STATE_RESIDENT = ("loaded", "sleeping")
 
-    Prefers the host's ``models`` list (llama-server API ``GET /v1/models``,
-    host protocol v4: every model resident on the server, loaded or sleeping
-    in a llama-swap setup). Falls back to the single argv-derived ``model``
-    (``-m`` flag) that older hosts report. Names keep their internal dots
-    (``Qwen3.8-Flash-256k-62``) - the host already strips only a real file
-    extension. Never raises; may return an empty list.
+
+def _model_entries(info: dict) -> list[tuple[str, str]]:
+    """Models of one watched entry as ``(name, state)`` pairs (dashboard order).
+
+    Prefers the host's ``model_states`` map (protocol v11: every model the
+    server lists, loaded or not), then the ``models`` list of resident models
+    (host protocol v4, ``GET /v1/models``), and finally the single
+    argv-derived ``model`` (``-m`` flag) that older hosts report. Loaded and
+    sleeping models come first, unloaded ones last. Names keep their internal
+    dots (``Qwen3.8-Flash-256k-62``) - the host already strips only a real
+    file extension. Never raises; may return an empty list.
     """
-    models = info.get("models")
-    if isinstance(models, list):
-        names = [str(m).strip() for m in models if str(m or "").strip()]
-        if names:
-            return names
-    legacy = str(info.get("model") or "").strip()
-    return [legacy] if legacy else []
+    states = info.get("model_states")
+    if isinstance(states, dict) and states:
+        pairs = [(str(name).strip(), str(state or "").strip().lower())
+                 for name, state in states.items() if str(name or "").strip()]
+    else:
+        pairs = [(str(model).strip(), "")
+                 for model in info.get("models") or []
+                 if str(model or "").strip()]
+        if not pairs:
+            legacy = str(info.get("model") or "").strip()
+            if legacy:
+                pairs = [(legacy, "")]
+    pairs.sort(key=lambda pair: 0 if pair[1] in _MODEL_STATE_RESIDENT else 1)
+    return pairs
+
+
+def _model_is_unloaded(state: str) -> bool:
+    """True for a listed model the server has not loaded into memory."""
+    return bool(state) and state not in _MODEL_STATE_RESIDENT
+
+
+def _model_unloaded_tag() -> str:
+    """Localized suffix for a model that is not loaded (e.g. " (entladen)")."""
+    return Translations.tr("modern.dashboard.svc.model_unloaded")
+
+
+def _model_tagged_list(entries: list[tuple[str, str]]) -> str:
+    """Comma-joined ``name (state)`` list for the chip tooltip."""
+    return ", ".join(
+        f"{name}{_model_unloaded_tag()}" if _model_is_unloaded(state) else name
+        for name, state in entries)
+
+
+def _model_chip_label(entries: list[tuple[str, str]]) -> str:
+    """Compact one-line model label: first model, "+N" for the rest.
+
+    ``_model_entries`` already sorts resident models first, so a loaded model
+    wins; a lone unloaded model keeps its "(entladen)" tag. "" for no models.
+    Shared with the devices screen (card grid / list row).
+    """
+    if not entries:
+        return ""
+    name, state = entries[0]
+    label = f"{name}{_model_unloaded_tag()}" if _model_is_unloaded(state) else name
+    if len(entries) > 1:
+        label = f"{label} +{len(entries) - 1}"
+    return label
 
 
 def _model_tps_suffix(info: dict, model_name: str) -> str:
@@ -488,13 +536,11 @@ class ServiceChip(QLabel):
         icon = _watch_icon(self.entry)
         if ready:
             state, model = "svcChipRunning", ""
-            names = _model_names(info)
-            if names:
-                # Chip stays compact: first model, "+N" for the rest.
-                label = names[0]
-                if len(names) > 1:
-                    label = f"{label} +{len(names) - 1}"
-                model = f" · {label}"
+            entries = _model_entries(info)
+            if entries:
+                # Chip stays compact: first model, "+N" for the rest. v11
+                # sorts loaded models first and tags unloaded ones.
+                model = f" · {_model_chip_label(entries)}"
             self.setText(f"{icon} {name}{model}")
             if running:
                 tip = Translations.tr("modern.dashboard.svc.tip_running",
@@ -507,10 +553,10 @@ class ServiceChip(QLabel):
                 tip = Translations.tr("modern.dashboard.svc.tip_api",
                                       port=info.get("api_port", ""),
                                       kind=str(info.get("api_kind") or ""))
-            if names:
+            if entries:
                 tip += "\n" + Translations.tr(
                     "modern.dashboard.svc.tip_models",
-                    models=", ".join(names))
+                    models=_model_tagged_list(entries))
         elif running:
             state = "svcChipProbing"
             self.setText(f"{icon} {name} · {Translations.tr('modern.dashboard.svc.starting')}")
@@ -536,6 +582,27 @@ class ServiceChip(QLabel):
         style = self.style()
         style.unpolish(self)
         style.polish(self)
+
+
+def _drop_nested_layout(holder: QLayout, row: QLayout) -> None:
+    """Unlink a nested row layout from *holder* and drop its widgets.
+
+    ``QVBoxLayout``/``QHBoxLayout`` have no ``removeLayout()`` — only
+    ``QGridLayout`` does. The public way is ``takeAt()`` on the item that
+    wraps the nested layout (same pattern the other views use when they
+    rebuild their rows), so the row is emptied first and its wrapper item
+    is then taken out of the parent.
+    """
+    while (item := row.takeAt(0)) is not None:
+        widget = item.widget()
+        if widget is not None:
+            widget.setParent(None)
+            widget.deleteLater()
+    for idx in range(holder.count()):
+        wrapper = holder.itemAt(idx)
+        if wrapper is not None and wrapper.layout() is row:
+            holder.takeAt(idx)          # Qt-owned wrapper -> deleted here
+            return
 
 
 class ServiceRow(QWidget):
@@ -573,10 +640,14 @@ class ServiceRow(QWidget):
         self.status.setObjectName("svcStatusOff")
         text_col.addWidget(self.status)
         # One mono line per loaded model (OpenAI API GET /v1/models, host
-        # protocol v4); hidden until the metrics carry a model list.
+        # protocol v4); hidden until the metrics carry a model list. Since v11
+        # each line can carry a dim "(entladen)" tag for models the server
+        # lists without having them loaded.
         self._model_holder = QVBoxLayout()
         self._model_holder.setSpacing(1)
+        self._model_rows: list[QHBoxLayout] = []
         self._model_labels: list[QLabel] = []
+        self._model_tags: list[QLabel] = []
         text_col.addLayout(self._model_holder)
         # v7 capability line (server build · context · slots) from the
         # host's api_info probe; hidden when the host reports nothing.
@@ -638,22 +709,45 @@ class ServiceRow(QWidget):
 
         # Loaded models: one line per model (OpenAI API list when the host
         # reports it, else the single argv-derived name). v7: the API list
-        # is also available for port-only entries without a process.
-        names = _model_names(info) if (running or port_open) else []
-        while len(self._model_labels) < len(names):
+        # is also available for port-only entries without a process. v11 adds
+        # the models the server lists without loading them, dim-tagged.
+        entries = _model_entries(info) if (running or port_open) else []
+        while len(self._model_labels) < len(entries):
+            row_layout = QHBoxLayout()
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(6)
             lbl = QLabel("")
             lbl.setObjectName("rowMono")
-            self._model_holder.addWidget(lbl)
+            tag = QLabel(_model_unloaded_tag().strip())
+            tag.setObjectName("svcModelUnloaded")
+            tag.setVisible(False)
+            row_layout.addWidget(lbl)
+            row_layout.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
+            row_layout.addStretch()
+            self._model_holder.addLayout(row_layout)
+            self._model_rows.append(row_layout)
             self._model_labels.append(lbl)
-        while len(self._model_labels) > len(names):
-            lbl = self._model_labels.pop()
-            lbl.setParent(None)
-            lbl.deleteLater()
-        for lbl, model_name in zip(self._model_labels, names):
+            self._model_tags.append(tag)
+        while len(self._model_labels) > len(entries):
+            _drop_nested_layout(self._model_holder, self._model_rows.pop())
+            self._model_labels.pop()
+            self._model_tags.pop()
+        for idx, (model_name, state) in enumerate(entries):
+            lbl = self._model_labels[idx]
+            tag = self._model_tags[idx]
+            unloaded = _model_is_unloaded(state)
             # Host protocol v5 appends the per-model prompt/generation
             # throughput (GET /metrics?model=<name>, Prometheus or JSON).
-            lbl.setText(f"🧠 {model_name}{_model_tps_suffix(info, model_name)}")
-            lbl.setToolTip(model_name)
+            # An unloaded model has no throughput, only the dim status tag.
+            suffix = "" if unloaded else _model_tps_suffix(info, model_name)
+            lbl.setText(f"🧠 {model_name}{suffix}")
+            if unloaded:
+                lbl.setToolTip(Translations.tr(
+                    "modern.dashboard.svc.tip_model_unloaded",
+                    model=model_name, state=state))
+            else:
+                lbl.setToolTip(model_name)
+            tag.setVisible(unloaded)
             lbl.setVisible(True)
 
         # v7 capability line: server build · context · slots from api_info.

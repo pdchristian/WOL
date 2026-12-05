@@ -340,6 +340,80 @@ class TestWatchedProcesses:
         assert any("Qwen3.8-Flash-256k-50" in t for t in row_models)
         assert any("glm-4.7-air" in t for t in row_models)
 
+    def test_row_and_chip_tag_unloaded_models(self, qapp, tmp_path, monkeypatch):
+        """Host v11 "model_states": unloaded models stay visible and tagged."""
+        v = self._view_with_watch(qapp, tmp_path, monkeypatch,
+                                  ["llama-server.exe:8080"])
+        v._on_metrics(dict(METRICS, processes={
+            "llama-server.exe:8080": {
+                "running": True, "pid": 4711, "cpu": 3.0,
+                "ram": 5 * 1024**3, "uptime": 3600,
+                "api_port": 8080, "api_port_open": True,
+                "models": ["Qwen3.8-Flash-256k-50"],
+                "model_states": {
+                    "Kolibri-1.1-256k": "unloaded",
+                    "Qwen3.8-Flash-256k-50": "loaded"}}}))
+        tag = Translations.tr("modern.dashboard.svc.model_unloaded").strip()
+        row = v._svc_row_widgets["llama-server.exe:8080"]
+        texts = [lbl.text() for lbl in row._model_labels if not lbl.isHidden()]
+        assert len(texts) == 2
+        # Loaded model first, unloaded model last (and never t/s-suffixed).
+        assert "Qwen3.8-Flash-256k-50" in texts[0]
+        assert "Kolibri-1.1-256k" in texts[1]
+        assert [t.text() for t in row._model_tags if not t.isHidden()] == [tag]
+        chip = v._chip_widgets["llama-server.exe:8080"]
+        assert "Qwen3.8-Flash-256k-50 +1" in chip.text()
+        assert f"Kolibri-1.1-256k {tag}" in chip.toolTip()
+
+    def test_row_shows_model_after_unload(self, qapp, tmp_path, monkeypatch):
+        """Every listed model unloaded: the row still names it, chip too."""
+        v = self._view_with_watch(qapp, tmp_path, monkeypatch,
+                                  ["llama-server.exe:8080"])
+        v._on_metrics(dict(METRICS, processes={
+            "llama-server.exe:8080": {
+                "running": True, "pid": 4711, "cpu": 3.0,
+                "ram": 5 * 1024**3, "uptime": 3600,
+                "api_port": 8080, "api_port_open": True,
+                "model_states": {"Kolibri-1.1-256k": "unloaded"}}}))
+        tag = Translations.tr("modern.dashboard.svc.model_unloaded").strip()
+        row = v._svc_row_widgets["llama-server.exe:8080"]
+        texts = [lbl.text() for lbl in row._model_labels if not lbl.isHidden()]
+        assert texts and "Kolibri-1.1-256k" in texts[0]
+        assert [t.text() for t in row._model_tags if not t.isHidden()] == [tag]
+        chip = v._chip_widgets["llama-server.exe:8080"]
+        assert f"Kolibri-1.1-256k {tag}" in chip.text()
+
+    def test_row_drops_model_lines_when_count_shrinks(self, qapp, tmp_path,
+                                                     monkeypatch):
+        """A later poll with fewer models removes the old lines.
+
+        Regression: the row was unlinked with ``QVBoxLayout.removeLayout()``
+        which does not exist, so the next shorter model list crashed the
+        metrics slot (and with it the app).
+        """
+        v = self._view_with_watch(qapp, tmp_path, monkeypatch,
+                                  ["llama-server.exe:8080"])
+        v._on_metrics(dict(METRICS, processes={
+            "llama-server.exe:8080": {
+                "running": True, "pid": 4711, "cpu": 3.0,
+                "ram": 5 * 1024**3, "uptime": 3600,
+                "api_port": 8080, "api_port_open": True,
+                "models": ["Qwen3.8-Flash-256k-50", "glm-4.7-air",
+                           "Kolibri-1.1-256k"]}}))
+        row = v._svc_row_widgets["llama-server.exe:8080"]
+        assert len(row._model_labels) == 3 == row._model_holder.count()
+        v._on_metrics(dict(METRICS, processes={
+            "llama-server.exe:8080": {
+                "running": True, "pid": 4711, "cpu": 3.0,
+                "ram": 5 * 1024**3, "uptime": 3600,
+                "api_port": 8080, "api_port_open": True,
+                "models": ["glm-4.7-air"]}}))
+        texts = [lbl.text() for lbl in row._model_labels if not lbl.isHidden()]
+        assert texts == ["🧠 glm-4.7-air"]
+        # No stale rows left in the row lists or the layout.
+        assert len(row._model_rows) == row._model_holder.count() == 1
+        assert [t.isHidden() for t in row._model_tags] == [True]
+
     def test_row_shows_model_throughput(self, qapp, tmp_path, monkeypatch):
         """Host v5 "model_metrics": the model line gains a t/s suffix."""
         v = self._view_with_watch(qapp, tmp_path, monkeypatch,

@@ -79,6 +79,8 @@ _INFER_TRAY_COLORS = {
     "idle": "#9aa0ab",
     "warn": "#f59e0b",
     "warn_key": "#f59e0b",
+    "not_started": "#f59e0b",
+    "blocked": "#e0485a",
 }
 
 
@@ -89,7 +91,8 @@ def tray_icon_with_inference(base: QPixmap, state: str) -> QPixmap:
     ONE device the tray follows (the last dashboard device): filled orange
     dot = a job runs right now, filled grey dot = the watched server is up
     but idle, hollow amber ring = activity unmeasurable (form carries the
-    difference, not colour — a struck dot would vanish at 16 px). Any
+    difference, not colour — a struck dot would vanish at 16 px), filled red
+    dot = the host says the API is up but this machine cannot reach it. Any
     other state (incl. "none"/"hidden") returns the base icon unchanged.
 
     The dot sits at the bottom-right corner with a dark knockout ring so
@@ -112,7 +115,7 @@ def tray_icon_with_inference(base: QPixmap, state: str) -> QPixmap:
     painter.setBrush(QColor(18, 20, 26))  # #12141a console background
     painter.drawEllipse(QPointF(cx, cy), r + 0.06 * s, r + 0.06 * s)
 
-    if state in ("warn", "warn_key"):
+    if state in ("warn", "warn_key", "not_started"):
         pen = QPen(QColor(color))
         pen.setWidthF(max(2.0, 0.09 * s))
         painter.setPen(pen)
@@ -298,6 +301,9 @@ DARK = {
     "border": "#2c303a",
     "text": "#e6e8ee",
     "text_dim": "#9aa0ab",
+    # Faintest text level: subordinate tags such as the "(entladen)" suffix
+    # of a model the server lists without loading (still AA on the dark bg).
+    "text_faint": "#7c838f",
     "accent": "#00b8a9",
     "accent_dark": "#006b63",
     "accent_text": "#032019",
@@ -325,6 +331,9 @@ LIGHT = {
     "border": "#d8dbe2",
     "text": "#1b1e24",
     "text_dim": "#5b6270",
+    # Faintest text level: subordinate tags such as the "(entladen)" suffix
+    # of a model the server lists without loading (still AA on white).
+    "text_faint": "#6e7684",
     "accent": "#009688",
     "accent_dark": "#00695f",
     "accent_text": "#ffffff",
@@ -521,6 +530,10 @@ QMessageBox QLabel {{ color: {t['text']}; background: transparent; }}
 #rowMono {{
     color: {t['text_dim']}; font-family: Consolas, monospace; font-size: 12px;
 }}
+#svcModelUnloaded {{
+    color: {t['text_faint']}; font-family: Consolas, monospace;
+    font-size: 11px; font-style: italic;
+}}
 
 /* ── Device dashboard (metrics + batches) ────────────────────────────── */
 #metricCard {{
@@ -690,11 +703,15 @@ QPushButton#smallDanger:hover {{
 #pillDotOffline {{ background: {t['offline']}; border-radius: 4px; max-width: 9px; max-height: 9px; }}
 #pillDotUnknown {{ background: {t['unknown']}; border-radius: 4px; max-width: 9px; max-height: 9px; }}
 /* Inference badge (host protocol v9): lightning bolt left of the dot —
-   llama-orange while a job runs, dimmed while the server idles, and amber
-   with a diagonal strike when the host answers but the activity is
-   unmeasurable. The strike is what separates "warn" from the orange
-   "active" bolt — amber and llama-orange are too close in hue to tell
-   apart at 15 px. Mirrors .infer in design_prototype/Inferenz_Kachel.html */
+   llama-orange while a job runs, dimmed while the server idles, amber with a
+   diagonal strike when the host answers but the activity is unmeasurable **or**
+   when the client-side reachability check found the watched service not started
+   on the target, and red with a strike when the host says "API up" while THIS
+   machine cannot reach the port. The strike is what separates "warn" from the
+   llama-orange "active" bolt — amber and llama-orange are too close in hue to
+   tell apart at 15 px; the tooltip carries the difference. Mirrors .infer in
+   design_prototype/Inferenz_Kachel.html and .blocked in
+   design_prototype/Inferenz_Reichweite_Prototyp.html */
 #pillBoltActive {{
     image: url("{_bolt_url(t['svc'])}");
     max-width: 15px; max-height: 15px;
@@ -707,6 +724,20 @@ QPushButton#smallDanger:hover {{
     image: url("{_bolt_url(t['unknown'], slash=t['surface_hover'])}");
     max-width: 15px; max-height: 15px;
 }}
+#pillBoltBlocked {{
+    image: url("{_bolt_url(t['danger'], slash=t['surface_hover'])}");
+    max-width: 15px; max-height: 15px;
+}}
+
+/* Verdict label of the inference reachability rows (Verwalten → Inferenz-
+   Erreichbarkeit). Colour plus the text carries the state: green = all five
+   steps clean, amber = works but worth a look (no key / unreadable /metrics /
+   key rejected), red = this machine cannot use the endpoint. Mirrors the
+   .ok/.warn/.bad result badges in
+   design_prototype/Inferenz_Reichweite_Prototyp.html */
+#inferOk {{ color: {t['online']}; font-size: 12px; font-weight: 700; }}
+#inferNote {{ color: {t['unknown']}; font-size: 12px; font-weight: 700; }}
+#inferBad {{ color: {t['danger']}; font-size: 12px; font-weight: 700; }}
 
 /* Settings screen groups (card per section, prototype .settingsGroup) */
 #settingsGroup {{

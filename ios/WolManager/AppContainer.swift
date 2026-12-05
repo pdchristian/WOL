@@ -135,7 +135,8 @@ final class AppContainer {
         guard !host.isEmpty else { return .failure(BridgeError("no ip")) }
         let pass = repo.getPassword(id: device.id)
         let (res, snap) = await hostClient.metrics(host: host, username: device.username,
-                                                   password: pass, watch: device.watchProcesses)
+                                                   password: pass, watch: device.watchProcesses,
+                                                   apiKey: repo.getApiKey(id: device.id))
         if case let .error(msg) = res { return .failure(BridgeError(msg)) }
         guard let m = snap else { return .failure(BridgeError("bad_response")) }
         return .success(m)

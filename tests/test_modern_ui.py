@@ -711,3 +711,160 @@ def test_settings_retranslate_updates_remote_labels(qapp, config):
     assert view.field_rustdesk_path.hint.text() == \
         Translations.tr("settings.hint.rustdesk_path")
     Translations().load("en")
+
+
+class TestInferenceCheckSection:
+    """Verwalten: reachability of the watched API ports measured here."""
+
+    @staticmethod
+    def _config(config):
+        """Two watched devices **with a Host Service** (user + password).
+
+        The credentials are part of what makes the check meaningful — without
+        the target's own answer a failed connect cannot be told apart from a
+        service that never started — so devices without them are not probed.
+        """
+        devices = config.get_devices()
+        config.update_device(devices[1]["id"], ip="192.168.1.20")
+        for device in devices:
+            config.update_device(device["id"], username="host-user",
+                                 password="host-pass")
+        config.set_device_watch_processes(
+            devices[0]["id"], ["llama-server.exe:8080"])
+        config.set_device_api_key(devices[0]["id"], "supersecretkey")
+        config.set_device_watch_processes(devices[1]["id"], ["ollama:11434"])
+        return config
+
+    def test_rows_and_targets_follow_the_watched_ports(self, qapp, config):
+        from wol_app.views.manage_view import ManageView
+
+        view = ManageView(self._config(config))
+        ids = [d["id"] for d in config.get_devices()]
+        assert set(view._infer_rows) == set(ids)
+        targets = {t["id"]: t for t in view._infer_targets()}
+        assert targets[ids[0]]["ports"] == [8080]
+        assert targets[ids[0]]["sig"] == "8080"
+        assert targets[ids[0]]["api_key"] == "supersecretkey"
+        assert targets[ids[0]]["username"] == "host-user"
+        assert targets[ids[0]]["watch"] == ["llama-server.exe:8080"]
+        assert targets[ids[1]]["ports"] == [11434]
+
+    def test_a_device_without_host_service_credentials_is_not_probed(
+            self, qapp, config):
+        """Without the target's own facts the diagnosis would be a guess."""
+        from wol_app.views.manage_view import ManageView
+
+        config = self._config(config)
+        devices = config.get_devices()
+        config.update_device(devices[1]["id"], username="", password="")
+        view = ManageView(config)
+        assert [t["id"] for t in view._infer_targets()] == [devices[0]["id"]]
+        assert [d["id"] for d in view._skipped_without_host_service()] == [
+            devices[1]["id"]]
+        # Nobody to ask at all: the section says so instead of probing blindly.
+        config.update_device(devices[0]["id"], username="", password="")
+        view = ManageView(config)
+        assert not view._infer_targets()
+        assert not view.infer_panel.isVisibleTo(view)
+        assert view.infer_info.text() == Translations.tr(
+            "modern.manage.infer.info.nohost")
+
+    def test_devices_without_a_watched_port_are_not_offered(self, qapp, config):
+        from wol_app.views.manage_view import ManageView
+
+        config.set_device_watch_processes(
+            config.get_devices()[0]["id"], ["llama-server.exe"])
+        view = ManageView(config)
+        assert not view._infer_targets()
+        assert not view._infer_rows
+
+    def test_summary_counts_translate_without_swallowing_an_argument(
+            self, qapp, config):
+        """Regression: a "{key}" placeholder collided with tr(key, **kwargs)."""
+        from wol_app.views.manage_view import ManageView
+
+        view = ManageView(self._config(config))
+        view._infer_results = {
+            "d1": {"verdict": "blocked_net"},
+            "d2": {"verdict": "ok"},
+            "d3": {"verdict": "key_rejected"},
+            "d4": {"verdict": "not_started"}}
+        view._update_infer_summary()
+        assert view.infer_summary.text() == Translations.tr(
+            "modern.manage.infer.summary", ok=1, keys=1, off=1, bad=1)
+        assert view.infer_summary.text() != ""
+
+    def test_a_result_is_stored_and_repaints_the_row(self, qapp, config):
+        from wol_app.views.manage_view import ManageView
+
+        view = ManageView(self._config(config))
+        device_id = config.get_devices()[0]["id"]
+        view._start_inference_check()  # headless: returns before any probing
+        view._infer_targets_map = {
+            t["id"]: t for t in view._infer_targets()}
+        view._on_inference_ready(device_id, {
+            "verdict": "blocked_net", "host_ok": True,
+            "ports": {"8080": {"verdict": "blocked_net", "tcp": "timeout",
+                               "host": {"running": True,
+                                        "api_port_open": True}}}})
+        assert config.reachability_verdict(device_id, "8080") == "blocked_net"
+        assert config.inference_check_blocked(device_id, "8080") is True
+        row = view._infer_rows[device_id]
+        assert row.verdict.objectName() == "inferBad"
+        assert row.verdict.text() == Translations.tr(
+            "modern.manage.infer.verdict.blocked_net")
+        assert row.details_btn.isEnabled()
+        assert f"{view._infer_done}/" in view.infer_info.text()
+
+    def test_a_stopped_service_is_painted_amber_not_red(self, qapp, config):
+        from wol_app.views.manage_view import ManageView
+
+        view = ManageView(self._config(config))
+        device_id = config.get_devices()[0]["id"]
+        view._infer_targets_map = {
+            t["id"]: t for t in view._infer_targets()}
+        view._on_inference_ready(device_id, {
+            "verdict": "not_started", "host_ok": True,
+            "ports": {"8080": {"verdict": "not_started", "tcp": "refused",
+                               "host": {"running": False,
+                                        "api_port_open": False}}}})
+        row = view._infer_rows[device_id]
+        assert row.verdict.objectName() == "inferNote"
+        assert row.verdict.text() == Translations.tr(
+            "modern.manage.infer.verdict.not_started")
+        # The devices-view bolt must not go red for a switched-off server.
+        assert config.inference_check_blocked(device_id, "8080") is False
+
+    def test_copied_report_keeps_the_key_masked(self, qapp, config):
+        from wol_app.views.manage_view import ManageView
+
+        view = ManageView(self._config(config))
+        device_id = config.get_devices()[0]["id"]
+        view._infer_targets_map = {
+            t["id"]: t for t in view._infer_targets()}
+        view._on_inference_ready(device_id, {
+            "verdict": "ok",
+            "ports": {"8080": {"verdict": "ok", "tcp": "ok", "status": 200,
+                               "key": "ok", "key_mask": "…tkey",
+                               "metrics": "ok", "ms": {"tcp": 8}}}})
+        report = view._build_inference_report()
+        assert "supersecretkey" not in report
+        assert "…tkey" in report
+        assert Translations.tr("modern.manage.infer.verdict.ok") in report
+
+    def test_deleting_a_device_drops_its_verdict(self, qapp, config, monkeypatch):
+        from PyQt6.QtWidgets import QMessageBox
+
+        from wol_app.views.manage_view import ManageView
+
+        monkeypatch.setattr(
+            QMessageBox, "question",
+            staticmethod(lambda * _a, ** _k: QMessageBox.StandardButton.Yes))
+        config = self._config(config)
+        device_id = config.get_devices()[1]["id"]
+        config.set_inference_check(device_id, {"verdict": "blocked"}, "11434")
+        assert config.get_inference_check(device_id)
+        view = ManageView(config)
+        view._delete_device(device_id)
+        assert config.get_inference_check(device_id) == {}
+

@@ -243,6 +243,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             "id": d.id, "name": d.name, "mac": d.mac, "ip": d.ip,
             "username": d.username, "enabled": d.enabled,
             "hasPassword": !container.repo.getPassword(id: d.id).isEmpty,
+            "hasApiKey": !container.repo.getApiKey(id: d.id).isEmpty,
             "watch": d.watchProcesses,
             "allow_batch": d.allowBatch,
             "batches": d.batches.map { ["id": $0.id, "name": $0.name, "script": $0.script, "timeout": $0.timeout] },
@@ -292,6 +293,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         let id = pStr(p, "id")
         let existing = container.repo.device(id)
         let pw = pStr(p, "password").isEmpty ? (existing.map { container.repo.getPassword(id: $0.id) } ?? "") : pStr(p, "password")
+        // API-Key (Protokoll v10): leeres Feld = gespeicherten Key behalten; wie Windows
+        // nur druckbares ASCII, maximal 128 Zeichen.
+        let cleanKey = String(pStr(p, "api_key").filter { c in
+            guard let v = c.asciiValue else { return false }
+            return v >= 32 && v <= 126 // wie Windows: nur druckbares ASCII
+        }.prefix(128))
+        let key = cleanKey.isEmpty ? (existing.map { container.repo.getApiKey(id: $0.id) } ?? "") : cleanKey
 
         var batches: [BatchDef]? = nil
         if let arr = p["batches"] as? [[String: Any]] {
@@ -316,7 +324,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             batches: batches ?? existing?.batches ?? [],
             allowBatch: pBool(p, "allow_batch") ?? existing?.allowBatch ?? false,
             shutdownMethod: "host_service",
-            watchProcesses: watch
+            watchProcesses: watch,
+            apiKey: key
         )
     }
 
@@ -357,7 +366,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         guard !d.ip.isEmpty else { throw BridgeError("no_ip") }
         let pass = container.repo.getPassword(id: d.id)
         let (res, snap) = await container.hostClient.metrics(host: d.ip, username: d.username,
-                                                             password: pass, watch: d.watchProcesses)
+                                                             password: pass, watch: d.watchProcesses,
+                                                             apiKey: container.repo.getApiKey(id: d.id))
         if case let .error(msg) = res { throw BridgeError(msg) }
         guard let m = snap else { throw BridgeError("bad_response") }
         return MetricsUI.uiJson(m)
@@ -473,6 +483,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             if !d.watchProcesses.isEmpty {
                 o["watch_processes"] = d.watchProcesses
             }
+            let key = container.repo.getApiKey(id: d.id)
+            if !key.isEmpty {
+                o["api_key"] = key // Klartext → Windows-Import verschlüsselt selbst
+            }
             return o
         }
         let data = (try? JSONSerialization.data(withJSONObject: arr, options: [.prettyPrinted, .sortedKeys])) ?? Data()
@@ -519,6 +533,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             if !Validation.isValidMac(mac) { skipped += 1; continue }
             var pw = pStr(o, "password")
             if looksEncrypted(pw) { pw = "" } // DPAPI → auf iOS nicht entschlüsselbar
+            var key = pStr(o, "api_key")
+            if key.hasPrefix("enc:") { key = "" } // Windows: AES-GCM → hier nicht entschlüsselbar
             let batches: [BatchDef] = (o["batches"] as? [[String: Any]])?.compactMap { bo -> BatchDef? in
                 let script = pStr(bo, "script")
                 guard !script.isEmpty else { return nil }
@@ -545,6 +561,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             dev.ip = pStr(o, "ip")
             dev.username = pStr(o, "username")
             dev.password = pw
+            // Fehlender/verschlüsselter Key in der Datei = gespeicherten Key behalten.
+            dev.apiKey = !key.isEmpty ? key : (match.map { container.repo.getApiKey(id: $0.id) } ?? "")
             dev.enabled = pBool(o, "enabled") ?? true
             dev.batches = !batches.isEmpty ? batches : (match?.batches ?? [])
             dev.allowBatch = pBool(o, "allow_batch") ?? match?.allowBatch ?? false

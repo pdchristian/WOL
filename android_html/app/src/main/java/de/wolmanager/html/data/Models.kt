@@ -38,6 +38,12 @@ data class Device(
     val id: String = "",
     @SerialName("shutdown_method") val shutdownMethod: String = "host_service",
     @SerialName("watch_processes") val watchProcesses: List<String> = emptyList(),
+    /**
+     * API-Key der überwachten Inferenz-API (Protokoll v10). Wie [password] nur ein
+     * Transportfeld: persistiert wird er in [SecureStore] (Android Keystore),
+     * devices.json bleibt frei davon.
+     */
+    @SerialName("api_key") val apiKey: String = "",
 )
 
 /** Laufzeit-Zustand eines Geräts (nicht persistiert). */
@@ -156,6 +162,8 @@ data class WatchInfo(
     @SerialName("api_info") val apiInfo: ApiInfo? = null,
     val models: List<String> = emptyList(),
     @SerialName("model_metrics") val modelMetrics: Map<String, ModelMetric> = emptyMap(),
+    /** v11: jedes gelistete Modell mit Status ("loaded"/"sleeping"/"unloaded"). */
+    @SerialName("model_states") val modelStates: Map<String, String> = emptyMap(),
 )
 
 /** Antwort des Host-Service-Befehls "run_batch". */

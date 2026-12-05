@@ -198,6 +198,7 @@ class Bridge(
         put("id", d.id); put("name", d.name); put("mac", d.mac); put("ip", d.ip)
         put("username", d.username); put("enabled", d.enabled)
         put("hasPassword", container.repo.getPassword(d.id).isNotEmpty())
+        put("hasApiKey", container.repo.getApiKey(d.id).isNotEmpty())
         put("watch", JsonArray(d.watchProcesses.map { JsonPrimitive(it) }))
         put("allow_batch", d.allowBatch)
         put("batches", JsonArray(d.batches.map { b ->
@@ -233,12 +234,17 @@ class Bridge(
         val existing = p.str("id").let { id -> container.repo.snapshot.value.devices.firstOrNull { it.id == id } }
         // Leeres Passwortfeld beim Bearbeiten = gespeichertes Passwort behalten (UI sendet es nicht zurück).
         val pw = p.str("password").ifBlank { existing?.let { container.repo.getPassword(it.id) } ?: "" }
+        // API-Key (Protokoll v10): leeres Feld = gespeicherten Key behalten; ausserdem wie
+        // Windows nur druckbares ASCII, maximal 128 Zeichen.
+        val key = p.str("api_key").filter { it.code in 32..126 }.take(128)
+            .ifBlank { existing?.let { container.repo.getApiKey(it.id) } ?: "" }
         return Device(
             name = p.str("name"),
             mac = p.str("mac"),
             ip = p.str("ip"),
             username = p.str("username"),
             password = pw,
+            apiKey = key,
             enabled = p.opt("enabled")?.jsonPrimitive?.booleanOrNull ?: true,
             batches = (p["batches"] as? JsonArray)?.mapNotNull { el ->
                 val o = el as? JsonObject ?: return@mapNotNull null
@@ -293,7 +299,8 @@ class Bridge(
         val d = device(id)
         if (d.ip.isBlank()) fail("no_ip")
         val pass = container.repo.getPassword(d.id)
-        val (res, snap) = container.hostClient.metrics(d.ip, d.username, pass, d.watchProcesses)
+        val (res, snap) = container.hostClient.metrics(
+            d.ip, d.username, pass, d.watchProcesses, container.repo.getApiKey(d.id))
         if (res is HostServiceClient.HostResult.Error) fail(res.message)
         return metricsToJson(snap!!)
     }
@@ -349,6 +356,13 @@ class Bridge(
                                 put("predictedTps", m.predictedTps)
                                 put("totalTokens", m.totalTokens)
                             })
+                        }
+                    })
+                    // Host v11: every model the server lists, with its state
+                    // ("unloaded" keeps it visible in the dashboard).
+                    put("modelStates", buildJsonObject {
+                        w.modelStates.forEach { (model, state) ->
+                            put(model, JsonPrimitive(state))
                         }
                     })
                 }
@@ -448,6 +462,8 @@ class Bridge(
                         put("name", d.name); put("mac", d.mac); put("ip", d.ip)
                         put("username", d.username)
                         put("password", container.repo.getPassword(d.id)) // Klartext → Windows-Import liest beides
+                        val key = container.repo.getApiKey(d.id)
+                        if (key.isNotEmpty()) put("api_key", key) // Windows verschlüsselt beim Import selbst
                         put("enabled", d.enabled)
                         if (d.batches.isNotEmpty()) {
                             put("batches", JsonArray(d.batches.map { b ->
@@ -511,6 +527,8 @@ class Bridge(
             if (!de.wolmanager.html.util.Validation.isValidMac(mac)) { skipped++; continue }
             var pw = o.str("password")
             if (looksEncrypted(pw)) pw = "" // DPAPI → auf Android nicht entschlüsselbar
+            var key = o.str("api_key")
+            if (key.startsWith("enc:")) key = "" // Windows: AES-GCM → hier nicht entschlüsselbar
             val batches = (o["batches"] as? JsonArray)?.mapNotNull { b ->
                 val bo = b as? JsonObject ?: return@mapNotNull null
                 val script = bo.str("script")
@@ -530,6 +548,8 @@ class Bridge(
                 ip = o.str("ip"),
                 username = o.str("username"),
                 password = pw,
+                // Fehlender/verschlüsselter Key in der Datei = gespeicherten Key behalten.
+                apiKey = key.ifBlank { match?.let { container.repo.getApiKey(it.id) } ?: "" },
                 enabled = o.opt("enabled")?.jsonPrimitive?.booleanOrNull ?: true,
                 batches = if (batches.isNotEmpty()) batches else (match?.batches ?: emptyList()),
                 allowBatch = o.opt("allow_batch")?.jsonPrimitive?.booleanOrNull ?: (match?.allowBatch ?: false),

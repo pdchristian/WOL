@@ -175,7 +175,7 @@ Die zuletzt gewählte Ansicht wird **gespeichert** und beim nächsten Start wied
 #### Kachelansicht
 Jedes Gerät wird als **Karte** dargestellt:
 - **Name** und rechts oben die **Status-/Plattform-Anzeige** (Pill): Status-Punkt (🟢 online / 🔴 offline / 🟡 unbekannt) zusammen mit dem erkannten Betriebssystem (🪟 Windows / 🍏 macOS / 🐧 Linux). Geschätzte Plattformen sind mit `~` markiert, ohne Erkennung steht **❓ Unbekannt**. Der Tooltip der Anzeige erklärt, wie der Wert zustande kam. Läuft auf einem überwachten API-Server gerade ein Inferenz-Job, erscheint **links neben dem Status-Punkt ein Blitz** (⚡) – siehe [Inferenz-Anzeige](#inferenz-anzeige-blitz-in-der-statusanzeige).
-- **IP- und MAC-Adresse**
+- **IP-Adresse** und darunter das **gerade geladene Modell** des Hosts (🧠 `qwen3-8b:4bit`), siehe [Modell-Anzeige](#modell-anzeige-geladenes-modell-statt-mac-adresse)
 - **Remote-Desktop-Kacheln** (🖥️ Vollbild / 🪟 Fenster) und **📊 Dashboard** (öffnet das [Geräte-Dashboard](#geräte-dashboard-performance--batches))
 - **Aktions-Button:**
   - Gerät **offline/unbekannt** → **Aufwecken** (sendet das Wake-on-LAN-Signal)
@@ -184,7 +184,7 @@ Jedes Gerät wird als **Karte** dargestellt:
 #### Listenansicht
 Jedes Gerät wird als **Zeile** dargestellt:
 - **Status-Punkt** (🟢 online / 🔴 offline / 🟡 unbekannt)
-- **Name** sowie **IP- und MAC-Adresse** in einer Mono-Zeile darunter
+- **Name** sowie **IP-Adresse und geladenes Modell** (🧠 …) in einer Mono-Zeile darunter, siehe [Modell-Anzeige](#modell-anzeige-geladenes-modell-statt-mac-adresse)
 - **Status-/Plattform-Anzeige** (wie in der Kachel) rechts neben der Zeile – inklusive des Inferenz-Blitzes (⚡), siehe [Inferenz-Anzeige](#inferenz-anzeige-blitz-in-der-statusanzeige)
 - **Drei Aktions-Icons rechts:**
   - 🖥️ **Remote Vollbild** – startet die Remote-Sitzung im Vollbild
@@ -198,12 +198,23 @@ Haben Sie für ein Gerät **überwachte Prozesse** mit API-Port hinterlegt (z. B
 
 - **Oranger Blitz** – der überwachte Server verarbeitet **gerade jetzt** eine oder mehrere Anfragen.
 - **Grauer (abgedunkelter) Blitz** – der Server ist erreichbar, aber **idle** (nichts läuft).
-- **Bernsteinfarbener, durchgestrichener Blitz (⊘-Optik)** – der API-Port ist erreichbar, die Aktivität ist aber **nicht messbar** (der Server antwortet nicht auf `/metrics`). Der Strich durch den Blitz unterscheidet den Zustand klar vom orangenen „läuft"-Blitz, die Farbe allein wäre dafür zu ähnlich. Der Tooltip nennt die Ursache: entweder läuft der Server **mit API-Key** (dann antwortet er auf jede Abfrage ohne Schlüssel mit **401**) – tragen Sie den Schlüssel im Geräte-Dialog unter **API-Key (Dashboard):** ein, siehe [API-Key (Dashboard)](#api-key-dashboard) – oder der API-Key ist zwar hinterlegt, aber der **Host Service auf dem Gerät ist zu alt** (vor Protokoll v10) und sendet ihn nicht. In diesem Fall hilft nur ein Update des Host Service.
+- **Bernsteinfarbener, durchgestrichener Blitz (⊘-Optik)** – zwei Fälle, deren gemeinsamer Nenner ist: **am Netzwerk gibt es nichts zu reparieren.** Entweder ist der API-Port erreichbar, die Aktivität aber **nicht messbar** (der Server antwortet nicht auf `/metrics`) – dann nennt der Tooltip die Ursache: der Server läuft **mit API-Key** (er antwortet auf jede Abfrage ohne Schlüssel mit **401**) – tragen Sie den Schlüssel im Geräte-Dialog unter **API-Key (Dashboard):** ein, siehe [API-Key (Dashboard)](#api-key-dashboard) – oder der API-Key ist hinterlegt, aber der **Host Service auf dem Gerät ist zu alt** (vor Protokoll v10) und sendet ihn nicht; hier hilft nur ein Update des Host Service. Oder aber der Erreichbarkeits-Check hat gemessen, dass der **überwachte Dienst auf dem Ziel gar nicht läuft** („Dienst nicht gestartet") – dann hilft nur Starten, siehe [Inferenz-Erreichbarkeit prüfen](#inferenz-erreichbarkeit-prüfen). Der Strich durch den Blitz unterscheidet diese Zustände klar vom orangenen „läuft"-Blitz, die Farbe allein wäre dafür zu ähnlich.
 - **Kein Blitz** – das Gerät hat keine überwachten Prozesse mit Port, der überwachte Server ist **ausgeschaltet** (sein API-Port antwortet nicht – dann gibt es nichts zu melden), oder der Host Service ist **zu alt** (Protokoll unter v9). Dann wird nichts geraten, sondern die Anzeige ausgeblendet.
+- **Roter, durchgestrichener Blitz (seit 2.7.0)** – der Host Service meldet sein API **lokal** offen, **von diesem PC aus ist der Port aber nicht erreichbar** („Dienst im Netzwerk nicht erreichbar"). Das sind die Fälle, die der Host Service per Definition nicht sehen kann: Firewall blockt den Port von außen, die API bindet nur an `127.0.0.1`, oder im Geräte-Eintrag steht eine falsche Portnummer. Ausgelöst wird dieser Zustand ausschließlich durch den gespeicherten **Inferenz-Erreichbarkeits-Check** unter *Verwalten*, siehe [Inferenz-Erreichbarkeit prüfen](#inferenz-erreichbarkeit-prüfen) – ohne diesen Check gibt es keinen roten Blitz. Ebenso wenig aus einem Check, dessen Ursache offen bleibt (Gerät offline, Host Service antwortet nicht): dann entscheidet wieder allein die Meldung des Host Service.
 
 Der Blitz braucht den aktualisierten **Host Service ab Protokoll v9** (Windows · Ubuntu · macOS); ältere Hosts lassen ihn weg. Abgefragt werden die echten aktuellen Zähler des Servers (bei llama.cpp `requests_processing` + `requests_deferred`), **nicht** der zuletzt gemessene Durchsatz – deshalb ist das Signal zuverlässig, auch wenn die t/s-Werte im Dashboard noch den letzten Wert zeigen.
 
 **Abfrageintervall:** In der Symbolleiste der Geräteansicht steht ein **Intervall-Dropdown** (5 / 10 / 15 / 30 Sekunden, Standard **10 s**). Es steuert nur den Blitz – die Status-Punkte (online/offline) bleiben wie gewohnt alle 30 Sekunden frisch. Geräte **ohne Zugangsdaten**, **ohne überwachte Prozesse** oder die gerade **offline** sind, werden übersprungen. Die Einstellung wird gespeichert (`config.json` → `"inference_interval_ms"`).
+
+#### Modell-Anzeige (geladenes Modell statt MAC-Adresse)
+In **Kachel- und Listenansicht** steht in der Mono-Zeile nicht mehr die MAC-Adresse, sondern das **Modell, das auf dem Host gerade geladen ist** – dieselben Modelle, die im [Geräte-Dashboard](#geräte-dashboard-performance--batches) am überwachten Service erscheinen:
+
+- **Ein Modell** → `🧠 qwen3-8b:4bit`
+- **Mehrere Modelle** (mehrere API-Server auf einem Rechner) → erstes Modell plus `+N` für den Rest; lange Namen enden mit `…` und der **Tooltip** nennt alle vollständig
+- **Modell entladen** → zusätzlich der Zusatz `(entladen)`, wenn der Server das Modell zwar kennt, es aber nicht im Speicher hat (Host Service ab Protokoll v11)
+- **Kein Modell bekannt** → die Zeile nennt dann nur die **IP-Adresse**: das gilt für **offline** gemeldete Geräte, für Geräte **ohne Zugangsdaten oder ohne überwachte Prozesse** und für Hosts, deren Service kein Modell meldet
+
+Abgefragt wird zusammen mit dem Blitz (demselben **Intervall-Dropdown**), in der Android-/iOS-App alle 20 Sekunden, solange die Geräteübersicht sichtbar ist. Die **MAC-Adresse gehört nicht mehr zu dieser Übersicht** – sie bleibt in *Verwalten*, im Geräte-Dialog und im Geräte-Dashboard zu sehen, und über das **Suchfeld** finden Sie ein Gerät weiterhin auch an ihrer MAC-Adresse.
 
 #### Plattform-Erkennung
 Damit die Anzeige und die Remote-Icons funktionieren, muss die Plattform des Geräts bekannt sein:
@@ -221,7 +232,6 @@ Links neben dem Suchfeld befindet sich ein **Sortier-Drop-down** mit folgenden O
 |------------|-------------|
 | **Namen** | alphabetisch (A–Z) |
 | **IP-Adresse** | numerisch (z. B. 192.168.2.9 vor 192.168.2.50) |
-| **MAC-Adresse** | aufsteigend |
 | **Status** | **Online → Offline → Unbekannt** (bei Gleichstand alphabetisch nach Name) |
 
 Die gewählte Sortierung wird **gespeichert** und gilt für **beide Ansichten**. Über das Suchfeld können Sie die Geräte zusätzlich **live filtern** (nach Name, MAC, IP oder Benutzername). Die Status-Punkte werden **alle 30 Sekunden automatisch** aktualisiert — bei Sortierung nach **Status** sortiert sich die Liste nach jedem Update neu.
@@ -258,6 +268,28 @@ Die gewählte Sortierung wird **gespeichert** und gilt für **beide Ansichten**.
 1. Seitenleiste: **Verwalten**, Abschnitt *Geräte-Verwaltung*
 2. Klicken Sie bei dem Gerät auf das Löschen-Symbol.
 3. Bestätigen Sie die Abfrage.
+
+### Inferenz-Erreichbarkeit prüfen
+Der dritte Abschnitt des Bildschirms **Verwalten** beantwortet die Frage, die der Blitz in der Geräteansicht nicht beantworten kann: **„Ist das überwachte API von *diesem* Rechner aus erreichbar, läuft der Dienst dort überhaupt – und wird der hinterlegte API-Key akzeptiert?"**
+
+Der Unterschied ist wichtig: der **Host Service misst auf dem Zielrechner selbst** (Loopback `127.0.0.1`). Meldet er „API offen", heißt das nur, dass der Server auf dem Ziel antwortet. Ob der Port auch **über das lokale Netz** von Ihrem PC aus erreichbar ist, kann er nicht prüfen. Umgekehrt kann ein fehlgeschlagener Verbindungsaufbau von Ihrem PC aus nichts darüber sagen, ob der Dienst auf dem Ziel läuft – deshalb fragt der Check dafür **zuerst das Gerät selbst** (dieselbe `metrics`-Abfrage, die auch die Geräteansicht sendet: läuft der überwachte Prozess, lauscht sein Port dort). Genau diese Gegenüberstellung liefert die zwei Antworten, die man unterschiedlich behandelt:
+
+- **„Dienst nicht gestartet"** (bernsteinfarben) – auf dem Ziel läuft der überwachte Prozess nicht bzw. sein Port lauscht dort nicht. Es gibt **nichts freizuschalten**; starten Sie den Dienst oder prüfen Sie den Watch-Eintrag.
+- **„Dienst im Netzwerk nicht erreichbar"** (rot) – der Dienst läuft auf dem Ziel, aber Ihr PC bekommt keine TCP-Verbindung zum Port. Ursache ist die Firewall des Ziels oder eine API, die nur an `127.0.0.1` gebunden ist (`--host 0.0.0.0` bzw. `OLLAMA_HOST=0.0.0.0`).
+
+1. Seitenleiste: **Verwalten**, Abschnitt *Inferenz-Erreichbarkeit*
+2. Klicken Sie auf **Jetzt prüfen**. Untersucht werden Geräte mit **überwachten Prozessen inkl. Port** (z. B. `llama-server.exe:8080`) **und eingerichtetem Host Service** (Benutzer und Passwort im Geräte-Dialog). Ohne Host Service bleibt die zweite Hälfte der Antwort aus – dann würde der Check nur raten, und das Gerät wird in der Hinweisleiste genannt statt geprüft.
+3. Jede Zeile zeigt danach ihr Ergebnis: **erreichbar · Key ok** · **erreichbar · ohne Key** · **401 – kein Key gesetzt** · **401 – Key abgelehnt** · **Server lehnt Host-Namen ab** · **Port offen, keine Inferenz-API** · **Dienst nicht gestartet** · **Dienst im Netzwerk nicht erreichbar** · **Adresse nicht auflösbar**. Die Zählzeile darunter fasst zusammen: erreichbar · Key-Problem · nicht gestartet · nicht erreichbar.
+4. Mit **ℹ️** öffnen Sie die **Einzelheiten** zu einem Gerät: sechs Schritte pro Port (**Dienst auf dem Ziel** → Adresse → TCP → `GET /v1/models` → API-Key → `GET /metrics`), jeweils mit Messwert und einem konkreten **Nachschlage-Hinweis**, was Sie prüfen sollten.
+5. **Bericht kopieren** legt dieselben Zeilen als Klartext in die Zwischenablage – für ein Forum, ein Ticket oder den Kollegen nebenan. Der API-Key erscheint darin **nur maskiert** (letzte vier Zeichen).
+
+Der Check läuft **beim ersten Öffnen von** *Verwalten* **einmal pro Programmstart** automatisch; danach nur noch per Klick. Die Ergebnisse werden **pro Gerät gespeichert** (24 Stunden gültig, und nur solange die überwachten Ports unverändert sind) und sind die Grundlage des **roten** bzw. **bernsteinfarbenen durchgestrichenen Blitzes** in der Geräteansicht, siehe [Inferenz-Anzeige](#inferenz-anzeige-blitz-in-der-statusanzeige).
+
+> **Wichtig:** Ein **abgelehnter API-Key (401)** ist *kein* blockierter Port – der Server ist erreichbar, nur der Schlüssel stimmt nicht. Solche Geräte behalten den bernsteinfarbenen Blitz; nur wenn von diesem PC aus **keine Verbindung** zustande kommt **und** das Ziel meldet, dass sein Port lauscht, wird der Blitz rot durchgestrichen. Umgekehrt gilt: meldet der Host Service sein API als **zu** (Server ausgeschaltet), bleibt der Blitz ganz weg – ein heruntergefahrener Server ist kein Reichweitenproblem, und antwortet der Host Service gar nicht (Gerät offline), wird **nicht** geraten: dann entscheidet wieder allein seine letzte Meldung.
+
+Ein Sonderfall ist **„Server lehnt Host-Namen ab"**: einige Server (llama.cpp, Strata) schützen sich gegen DNS-Rebinding und beantworten Anfragen mit einem `Host`-Namen, der nicht auf ihrer Freigabeliste steht, mit **403** – unter der reinen IP-Adresse antwortet derselbe Server aber. Der Prüfling ist also gesund, nur der Name im Geräte-Eintrag ist es nicht. Abhilfe: den Namen in `allowed_hosts` des Servers aufnehmen (Strata: `allowed_hosts` in der Config bzw. `STRATA_ALLOWED_HOSTS`) oder im Geräte-Dialog die IP-Adresse eintragen.
+
+Für die Handprüfung vom PC aus nutzt derselbe Check genau das, was Sie auch selbst eingeben können: TCP-Verbindung auf `IP:Port`, dann `GET /v1/models` (mit `Authorization: Bearer <key>`, falls ein Key hinterlegt ist) und `GET /metrics`. Es werden **keine** neuen Ports gelauscht; an den Host Service geht nur die reguläre, bereits aus der Geräteansicht bekannte `metrics`-Abfrage mit den Zugangsdaten des Geräts.
 
 ---
 
@@ -555,6 +587,7 @@ Im Dashboard erscheint daraufhin:
 - Ein **Status-Chip** pro Prozess im Kopfbereich: **grün** (läuft, API-Port erreichbar bzw. kein Port geprüft), **gelb** (*startet…* – Prozess läuft, Port noch geschlossen) oder **grau** (läuft nicht). Ist das Gerät offline oder der Host Service zu alt (vor Protokoll v3), werden die Chips ausgeblendet.
 - Ein **Service-Panel** mit **PID** und API-Status – **Laufzeit**, **Prozess-RAM** und **Prozess-CPU** stehen (wie bisher) im **Tooltip des Status-Chips**, nicht mehr als Spalten im Panel; bei llama.cpp-Prozessen zusätzlich das **geladene Modell** (aus der Kommandozeile erkannt, 🦙-Symbol).
 - **Token-Ermittlung:** Pro geladenem Modell erscheint eine eigene Zeile (🧠) mit dem **Durchsatz** (*Eingabe-Tokens x t/s – Ausgabe-Tokens y t/s*) und der kumulierten **Gesamt-Tokens**-Anzahl. llama.cpp muss dafür mit dem Parameter **`--metrics`** gestartet werden – dieser aktiviert den Prometheus-Endpunkt `/metrics`, aus dem die Werte gelesen werden. Ohne `--metrics` (oder ohne Port-Suffix am Prozesseintrag) bleibt die Token-Zeile unverändert bzw. ohne Zahlenwerte. Ruht der Server, wird der zuletzt gemessene Durchsatz weiter angezeigt (kein Absturz auf 0). Bei llama.cpp sind das **Durchschnittswerte über das Messfenster** (der Server berichtet Tokens erst beim Abschluss eines Requests, und jeder Abruf setzt sein Messfenster zurück) – der Host leitet sie aus den kumulierten Zählern `prompt_tokens_total`/`prompt_seconds_total` bzw. `tokens_predicted_total`/`tokens_predicted_seconds_total` ab, deshalb weichen sie von den Momentwerten anderer Server ab; ist nur eine der beiden Seiten messbar, wird nur diese angezeigt. Der Tooltip der API-Zeile listet die antwortenden Endpunkte; beantwortet ein llama.cpp-Server `/metrics` nicht, weist der Tooltip zusätzlich auf den fehlenden Parameter **`--metrics`** hin.
+- **Entladene Modelle:** Listet der Server unter `/v1/models` auch Modelle, die er **nicht** geladen hat (llama-swap, Strata, llama.cpp-Router), bleiben sie in der Anzeige – im Service-Panel als eigene Zeile (🧠) und im Status-Chip, jeweils mit gedimmtem, kursivem Zusatz **„(entladen)"** und ohne Token-Werte. Ein gerade entladenes Modell verschwindet also nicht mehr aus dem Dashboard, solange der API-Port aktiv ist. Der Host Service meldet das ab **Protokoll v11** im Feld `model_states` (`loaded`/`sleeping`/`unloaded`); ältere Dienste melden weiterhin nur die geladenen Modelle.
 - Ein **⚡ Inferenz aktiv**-Abzeichen, wenn ein bereiter Service mit dauerhaft hoher GPU-Auslastung (≥ 60 %) zusammenfällt.
 
 > **Hinweis:** Die Prozess-Beobachtung erfordert den **WOL Host Service ab Protokollversion 3** auf dem Zielsystem. Ältere Dienste ignorieren die Anfrage einfach – es erscheint kein Fehler, das Panel wird nur nicht angezeigt. Die **Token-Ermittlung** (Durchsatz und Gesamt-Tokens) ist zusätzlich ab **Protokollversion 5** verfügbar und setzt voraus, dass `llama-server` mit **`--metrics`** läuft.
@@ -766,4 +799,4 @@ Die Verschlüsselung ist für **Windows 10 und 11** optimiert. Ältere Versionen
 
 ---
 
-*Version 2.6.1 | Wake-on-LAN Manager*
+*Version 2.7.0 | Wake-on-LAN Manager*

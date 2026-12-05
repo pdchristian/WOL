@@ -47,7 +47,7 @@ final class Repo {
     func reload() {
         try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
         var snap = Snapshot()
-        snap.devices = (readList(devicesFile, Device.self) ?? []).map { migratePasswords($0) }
+        snap.devices = (readList(devicesFile, Device.self) ?? []).map { migrateSecrets($0) }
         snap.schedules = readList(schedulesFile, ScheduleDef.self) ?? []
         snap.logs = readList(logsFile, LogEntry.self) ?? []
         snap.settings = readOne(settingsFile, AppSettings.self) ?? AppSettings()
@@ -56,17 +56,23 @@ final class Repo {
         lock.unlock()
     }
 
-    /// Einmalige Migration: Klartext-Passwort aus devices.json in den Keychain ziehen.
-    private func migratePasswords(_ d: Device) -> Device {
+    /// Einmalige Migration: Klartext-Passwort und Klartext-API-Key aus devices.json
+    /// in den Keychain ziehen (beide Felder bleiben dort, nie in der JSON-Datei).
+    private func migrateSecrets(_ d: Device) -> Device {
+        var copy = d
         if !d.password.isEmpty {
             if secure.getPassword(deviceId: d.id).isEmpty {
                 secure.setPassword(deviceId: d.id, password: d.password)
             }
-            var copy = d
             copy.password = ""
-            return copy
         }
-        return d
+        if !d.apiKey.isEmpty {
+            if secure.getApiKey(deviceId: d.id).isEmpty {
+                secure.setApiKey(deviceId: d.id, apiKey: d.apiKey)
+            }
+            copy.apiKey = ""
+        }
+        return copy
     }
 
     private func readList<T: Decodable>(_ file: URL, _ type: T.Type) -> [T]? {
@@ -113,11 +119,14 @@ final class Repo {
     @discardableResult
     func saveDevice(_ device: Device) -> Device {
         let pw = device.password
+        let apiKey = device.apiKey
         let id = device.id.isEmpty ? UUID().uuidString : device.id
         var stored = device
         stored.id = id
         stored.password = ""
+        stored.apiKey = ""
         secure.setPassword(deviceId: id, password: pw)
+        secure.setApiKey(deviceId: id, apiKey: apiKey)
         lock.lock()
         var cur = state.devices
         if let idx = cur.firstIndex(where: { $0.id == id }) { cur[idx] = stored } else { cur.append(stored) }
@@ -130,6 +139,7 @@ final class Repo {
 
     func deleteDevice(id: String) {
         secure.removePassword(deviceId: id)
+        secure.removeApiKey(deviceId: id)
         lock.lock()
         let cur = state.devices.filter { $0.id != id }
         let sched = state.schedules.filter { $0.deviceId != id }
@@ -142,6 +152,8 @@ final class Repo {
     }
 
     func getPassword(id: String) -> String { secure.getPassword(deviceId: id) }
+
+    func getApiKey(id: String) -> String { secure.getApiKey(deviceId: id) }
 
     func deviceName(id: String) -> String? {
         snapshot.devices.first(where: { $0.id == id })?.name

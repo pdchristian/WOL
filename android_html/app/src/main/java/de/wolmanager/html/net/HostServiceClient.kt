@@ -93,6 +93,7 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
         username: String,
         password: String,
         watch: List<String> = emptyList(),
+        apiKey: String = "",
     ): Pair<HostResult, MetricsSnapshot?> {
         val res = request(
             host,
@@ -103,6 +104,8 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
                 if (watch.isNotEmpty()) {
                     put("watch", JsonArray(watch.map { JsonPrimitive(it) }))
                 }
+                // v10: Key der überwachten Inferenz-API (nur im Header der Loopback-Probes des Hosts).
+                if (apiKey.isNotEmpty()) put("api_key", apiKey)
             },
             METRICS_TIMEOUT, MAX_METRICS,
         )

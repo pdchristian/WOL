@@ -240,7 +240,7 @@ def _run_handler(svc, raw: bytes, *, auth_ok=True, batch_allowed=False,
 
 
 def _fake_psutil_with_llama(monkeypatch, svc, port_open=True,
-                            models=None):
+                            models=None, states=None):
     """Patch psutil + port/model probes so a llama-server watch entry reports
     as running with an open API port (mirrors test_host_service_metrics)."""
     proc = mock.MagicMock()
@@ -268,7 +268,8 @@ def _fake_psutil_with_llama(monkeypatch, svc, port_open=True,
     monkeypatch.setattr(svc, "_check_port_loopback", lambda port: True)
     monkeypatch.setattr(
         svc, "_fetch_models_and_up",
-        lambda port, api_key="": (models or ["Qwen3.8-Flash-256k-62"], True))
+        lambda port, api_key="": (models or ["Qwen3.8-Flash-256k-62"],
+                                  states or {}, True))
     monkeypatch.setattr(svc, "_probe_api_identity",
                         lambda port, api_up=False, api_key="": {})
     monkeypatch.setattr(
@@ -303,6 +304,34 @@ class TestLiveHandlerContract:
         entry = resp["processes"]["llama-server.exe:8080"]
         assert entry["running"] is True and entry["api_port_open"] is True
         assert entry["models"]  # v4 field present
+        # v11 adds nothing while every listed model is resident.
+        assert "model_states" not in entry
+
+    def test_metrics_with_unloaded_models(self, monkeypatch):
+        """v11: models the server lists without loading stay visible."""
+        _fake_psutil_with_llama(
+            monkeypatch, wol_host_service,
+            models=["qwen3.8-flash-next-iq3_s"],
+            states={"qwen3.8-flash-next-iq3_s": "loaded",
+                    "Kolibri-1.1-256k": "unloaded"})
+        try:
+            resp = _run_handler(
+                wol_host_service,
+                json.dumps({"command": "metrics", "username": "u",
+                            "password": "p",
+                            "watch": ["llama-server.exe:8080"]}).encode() + b"\n",
+                monkeypatch=monkeypatch)
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert_valid("response-metrics", resp)
+        entry = resp["processes"]["llama-server.exe:8080"]
+        # `models` keeps its v4..v10 meaning (resident only), the full list
+        # with states rides along in `model_states`.
+        assert entry["models"] == ["qwen3.8-flash-next-iq3_s"]
+        assert entry["model_states"] == {
+            "qwen3.8-flash-next-iq3_s": "loaded",
+            "Kolibri-1.1-256k": "unloaded",
+        }
 
     def test_metrics_without_watch(self, monkeypatch):
         monkeypatch.setitem(__import__("sys").modules, "psutil", None)

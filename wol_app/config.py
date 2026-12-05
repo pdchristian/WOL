@@ -5,10 +5,13 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
 from wol_app.crypto import decrypt_password, encrypt_password, is_encrypted
+from wol_app.inference_probe import CHECK_MAX_AGE_S, is_unreachable
+from wol_app.inference_probe import worst_verdict as worst_port_verdict
 from wol_app.os_detect import (
     CONFIDENCE_HIGH,
     CONFIDENCE_LOW,
@@ -214,8 +217,10 @@ DEVICES_VIEW_LIST = "list"
 VALID_DEVICES_VIEW_MODES = (DEVICES_VIEW_GRID, DEVICES_VIEW_LIST)
 
 # Sort keys of the modern devices screen (drop-down left of the search
-# field). Persisted under ui.devices_sort_key.
-DEVICES_SORT_KEYS = ("name", "ip", "mac", "status")
+# field). Persisted under ui.devices_sort_key; the former "mac" key is gone
+# (the MAC address left that screen), and get_devices_sort_key() maps such a
+# stored value back to "name".
+DEVICES_SORT_KEYS = ("name", "ip", "status")
 
 # Modern sidebar: drag-resizable width range (QSplitter), the icon-only
 # collapsed width and the drag threshold below which the sidebar snaps
@@ -325,6 +330,11 @@ DEFAULT_CONFIG = {
         # Devices view: inference-activity poll interval in milliseconds
         # (clamped to INFERENCE_INTERVAL_MIN_MS..INFERENCE_INTERVAL_MAX_MS).
         "inference_interval_ms": DEFAULT_INFERENCE_INTERVAL_MS,
+        # Last client-side inference reachability check, keyed by device id
+        # ({"ts": epoch, "verdict": str, "ports": {"8080": {...}}}). Written by
+        # the Verwalten screen, read by the device-list bolt; never contains an
+        # API key. See wol_app/inference_probe.py.
+        "inference_check": {},
     },
     "updates": {
         "auto_check_enabled": True,
@@ -919,6 +929,99 @@ class ConfigManager:
         value = min(max(value, INFERENCE_INTERVAL_MIN_MS), INFERENCE_INTERVAL_MAX_MS)
         self.config.setdefault("ui", {})["inference_interval_ms"] = value
         self.save()
+
+    # --- Client-side inference reachability check (Verwalten screen) ---
+    #
+    # The bolt in the device list comes from the HOST (it probes 127.0.0.1), so
+    # it cannot see a firewall, a 127.0.0.1-only bind or a wrong port. The
+    # Verwalten screen probes the same ports FROM THIS MACHINE and stores the
+    # outcome here; the devices view reads it to turn the bolt red-struck
+    # ("blocked"). Only verdicts and a masked key hint are stored — never a key.
+
+    def get_inference_check(self, device_id: str = "") -> dict:
+        """Stored check results: all devices, or the one *device_id*."""
+        store = self.config.get("ui", {}).get("inference_check")
+        if not isinstance(store, dict):
+            return {}
+        if not device_id:
+            return dict(store)
+        entry = store.get(device_id)
+        return entry if isinstance(entry, dict) else {}
+
+    def set_inference_check(self, device_id: str, result: dict,
+                            watch_sig: str = "") -> None:
+        """Store one probe result (``probe_device()`` output) for *device_id*.
+
+        *watch_sig* names the port set that was probed, so an entry left over
+        from before a port edit can be recognised as stale instead of painting
+        a bolt red for a port nobody watches any more.
+        """
+        if not device_id or not isinstance(result, dict):
+            return
+        store = self.config.setdefault("ui", {}).setdefault("inference_check", {})
+        if not isinstance(store, dict):
+            store = {}
+            self.config["ui"]["inference_check"] = store
+        store[device_id] = {
+            "ts": time.time(),
+            "verdict": str(result.get("verdict", "")),
+            "sig": str(watch_sig),
+            "ports": result.get("ports") or {},
+        }
+        self.save()
+
+    def clear_inference_check(self, device_id: str = "") -> None:
+        """Drop stored check results (one device, or all when no id is given)."""
+        ui = self.config.setdefault("ui", {})
+        store = ui.get("inference_check")
+        if not isinstance(store, dict):
+            return
+        if device_id:
+            store.pop(device_id, None)
+        else:
+            store.clear()
+        self.save()
+
+    def inference_check_age_s(self, device_id: str) -> "float | None":
+        """Age of the stored check of *device_id* in seconds (None = none)."""
+        ts = self.get_inference_check(device_id).get("ts")
+        if not isinstance(ts, (int, float)):
+            return None
+        return max(0.0, time.time() - float(ts))
+
+    def reachability_verdict(self, device_id: str,
+                             watch_sig: str = "") -> str:
+        """Verdict of the last client check for *device_id* ("" = none usable).
+
+        Fresh (younger than :data:`CHECK_MAX_AGE_S`) and still describing the
+        port set that is watched now — otherwise the Host Service verdict alone
+        decides the bolt, which is the state before this feature existed. The
+        signature must match exactly, so emptying the watch list of a device
+        also drops the stale verdict.
+        """
+        entry = self.get_inference_check(device_id)
+        if not entry:
+            return ""
+        age = self.inference_check_age_s(device_id)
+        if age is None or age > CHECK_MAX_AGE_S:
+            return ""
+        if entry.get("sig", "") != watch_sig:
+            return ""
+        return str(entry.get("verdict") or worst_port_verdict(
+            [str(port.get("verdict", ""))
+             for port in entry.get("ports", {}).values()
+             if isinstance(port, dict)]))
+
+    def inference_check_blocked(self, device_id: str,
+                                watch_sig: str = "") -> bool:
+        """True when the last client check could not reach this device's API.
+
+        Only the verdicts in :data:`wol_app.inference_probe.
+        VERDICTS_UNREACHABLE` count: a service that is simply not started on
+        the target, and a target whose Host Service never answered, are *not*
+        a reachability failure and must not paint the bolt red.
+        """
+        return is_unreachable(self.reachability_verdict(device_id, watch_sig))
 
     @staticmethod
     def get_device_batches(device: dict) -> list:

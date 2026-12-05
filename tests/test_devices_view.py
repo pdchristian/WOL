@@ -23,11 +23,16 @@ from wol_app.views.devices_view import (  # noqa: E402
     CARD_MIN_WIDTH,
     GRID_SPACING,
     INFERENCE_INTERVAL_CHOICES_MS,
+    MODEL_ICON,
+    MODEL_LABEL_MAX_CHARS,
     PAGE_MARGIN_H,
     DeviceCard,
     DeviceListRow,
     DevicesView,
+    apply_blocked_verdict,
+    apply_reachability_verdict,
     derive_inference_state,
+    derive_loaded_models,
 )
 from wol_app.widgets.status_pill import StatusPill  # noqa: E402
 
@@ -1007,3 +1012,230 @@ class TestInferenceBadge:
         view.refresh_devices()  # sort/filter/edit rebuild
         assert view._cards["d1"].pill.bolt.objectName() == "pillBoltIdle"
         assert view._rows["d1"].pill.bolt.objectName() == "pillBoltIdle"
+
+
+class TestInferenceReachabilityBolt:
+    """What the client-side check adds to the bolt: "blocked" or "not started".
+
+    The Host Service measures the API over loopback, so "API up" there and
+    "unreachable from this PC" here are two independent facts. The red
+    struck-through bolt may only appear when both are true — and when the
+    target itself reports the service as stopped, the bolt goes amber instead,
+    because a switched-off server is nothing to fix on the network.
+    """
+
+    _HOST_UP = {"protocol": 10, "processes": {
+        "llama-server.exe:8080": {"api_port": 8080, "api_port_open": True,
+                                  "api_up": True, "running": True,
+                                  "requests_active": 0}}}
+
+    def test_only_states_that_claim_an_answer_api_can_degrade(self):
+        assert apply_blocked_verdict("active", True) == "blocked"
+        assert apply_blocked_verdict("idle", True) == "blocked"
+        assert apply_blocked_verdict("warn", True) == "blocked"
+        assert apply_blocked_verdict("warn_key", True) == "blocked"
+
+    def test_a_switched_off_server_never_turns_red(self):
+        # "hidden" = the watched port is closed *on the host*: no bolt, no
+        # matter what this machine can or cannot reach.
+        assert apply_blocked_verdict("hidden", True) == "hidden"
+        assert apply_blocked_verdict(None, True) is None
+
+    def test_blocked_never_appears_without_a_failed_check(self):
+        for state in ("active", "idle", "warn", "warn_key", "hidden"):
+            assert apply_blocked_verdict(state, False) == state
+        assert apply_blocked_verdict(None, False) is None
+
+    def test_blocked_bolt_has_its_own_style_and_tip(self, qapp):
+        pill = StatusPill(os_id="windows", status="online")
+        pill.set_inference("blocked")
+        assert pill.bolt.objectName() == "pillBoltBlocked"
+        assert pill.bolt.isVisibleTo(pill)
+        assert Translations.tr("modern.devices.infer.blocked") in pill.toolTip()
+
+    def test_store_drives_the_verdict_only_for_the_current_port_set(
+            self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "blocked_net",
+                   "ports": {"8080": {"verdict": "blocked_net",
+                                      "tcp": "timeout"}}},
+            "8080")
+        assert view._reachability_verdict("d1", device) == "blocked_net"
+        # Port edit → the old verdict says nothing about the new endpoint.
+        device["watch_processes"] = ["ollama:11434"]
+        assert view._reachability_verdict("d1", device) == ""
+        # Emptying the watch list drops the verdict as well.
+        device["watch_processes"] = []
+        assert view._reachability_verdict("d1", device) == ""
+
+    def test_a_service_reported_not_started_paints_the_amber_bolt(
+            self, qapp, config_with_devices):
+        """The whole point of the split: switched off ≠ blocked."""
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "not_started",
+                   "ports": {"8080": {"verdict": "not_started",
+                                      "tcp": "refused"}}},
+            "8080")
+        view._apply_inference_result("d1", self._HOST_UP)
+        assert view._inference_states["d1"] == "not_started"
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltWarn"
+        assert Translations.tr("modern.devices.infer.not_started") in \
+            view._cards["d1"].pill.toolTip()
+
+    def test_an_undecidable_cause_leaves_the_host_side_bolt_alone(
+            self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "host_unknown",
+                   "ports": {"8080": {"verdict": "host_unknown",
+                                      "tcp": "timeout"}}},
+            "8080")
+        view._apply_inference_result("d1", self._HOST_UP)
+        assert view._inference_states["d1"] == "idle"
+
+    def test_a_stored_2_7_0_blocked_verdict_still_degrades(self, qapp):
+        # Checks written by 2.7.0 store the old name; it must keep working.
+        assert apply_reachability_verdict("idle", "blocked") == "blocked"
+        assert apply_reachability_verdict("idle", "blocked_net") == "blocked"
+        assert apply_reachability_verdict("active", "not_started") == "not_started"
+        assert apply_reachability_verdict("idle", "") == "idle"
+
+    def test_card_and_row_paint_blocked_when_both_sides_disagree(
+            self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        view._apply_inference_result("d1", self._HOST_UP)
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltIdle"
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "blocked",
+                   "ports": {"8080": {"verdict": "blocked", "tcp": "timeout"}}},
+            "8080")
+        view._apply_inference_result("d1", self._HOST_UP)
+        assert view._inference_states["d1"] == "blocked"
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltBlocked"
+        assert view._rows["d1"].pill.bolt.objectName() == "pillBoltBlocked"
+
+    def test_host_side_hidden_wins_over_a_failed_client_probe(
+            self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "blocked",
+                   "ports": {"8080": {"verdict": "blocked", "tcp": "timeout"}}},
+            "8080")
+        resp = {"protocol": 10, "processes": {
+            "llama-server.exe:8080": {"api_port": 8080, "api_port_open": False,
+                                      "api_up": False, "running": False}}}
+        view._apply_inference_result("d1", resp)
+        assert view._inference_states["d1"] == "hidden"
+        assert not view._cards["d1"].pill.bolt.isVisibleTo(
+            view._cards["d1"])
+
+
+class TestLoadedModelLine:
+    """The mono block names the model loaded on the host — no MAC on this screen."""
+
+    def test_card_shows_ip_until_a_model_arrives(self, qapp, config_with_devices):
+        card = DeviceCard(config_with_devices.config["devices"][0], "online", set())
+        assert card.mono.text() == "192.168.1.10"
+        assert "AA:BB:CC:DD:EE:01" not in card.mono.text()
+        card.set_models([("qwen4-35b-a3b-ud-q4_k_xl", "")])
+        assert card.mono.text() == "192.168.1.10\n🧠 qwen4-35b-a3b-ud-q4_k_xl"
+
+    def test_row_shows_ip_until_a_model_arrives(self, qapp, config_with_devices):
+        row = DeviceListRow(config_with_devices.config["devices"][0], "online", set())
+        assert row.mono.text() == "192.168.1.10"
+        assert "AA:BB:CC:DD:EE:01" not in row.mono.text()
+        row.set_models([("Qwen3.8-Flash-256k-50", "")])
+        assert row.mono.text() == "192.168.1.10 · 🧠 Qwen3.8-Flash-256k-50"
+
+    def test_models_merge_entries_with_a_ready_service_only(self):
+        """Stopped servers and duplicate model names never show up twice."""
+        resp = {"protocol": 11, "processes": {
+            "llama-server.exe:8080": {
+                "running": True, "api_port": 8080, "api_port_open": True,
+                "model_states": {"Kolibri-1.1-256k": "unloaded",
+                                 "Qwen3.8-Flash-256k-50": "loaded"}},
+            "ollama.exe:11434": {"running": False, "api_port": 11434,
+                                 "api_port_open": False,
+                                 "models": ["mistral-7b"]},
+            ":8081": {"api_port": 8081, "api_port_open": True,
+                      "models": ["Qwen3.8-Flash-256k-50"]}}}
+        assert derive_loaded_models(resp) == [
+            ("Qwen3.8-Flash-256k-50", "loaded"), ("Kolibri-1.1-256k", "unloaded")]
+
+    def test_host_without_processes_has_no_model(self):
+        assert derive_loaded_models(None) == []
+        assert derive_loaded_models({"protocol": 2}) == []
+
+    def test_long_name_elided_but_full_list_in_tooltip(self, qapp,
+                                                       config_with_devices):
+        card = DeviceCard(config_with_devices.config["devices"][0], "online", set())
+        assert card.mono.toolTip() == ""  # no verdict yet: no model tooltip
+        long_name = "qwen3-vl-32b-instruct-abliterated-Q8_0"
+        card.set_models([(long_name, ""), ("other-model", "")])
+        label = card.mono.text().split("\n")[1]
+        assert label.endswith("…")
+        assert len(label) <= len(MODEL_ICON) + 1 + MODEL_LABEL_MAX_CHARS
+        assert long_name in card.mono.toolTip()
+        assert "other-model +0" not in card.mono.text()
+
+    def test_metrics_reply_paints_both_views_and_survives_rebuild(
+            self, qapp, config_with_devices):
+        """A pre-v9 host has no activity verdict but still names its model."""
+        view = DevicesView(config_with_devices)
+        view._apply_inference_result("d1", {"protocol": 4, "processes": {
+            "llama-server.exe:8080": {"running": True,
+                                      "model": "BigModel-72B"}}})
+        assert view.inference_state_for("d1") is None
+        assert view._cards["d1"].mono.text().endswith("🧠 BigModel-72B")
+        assert view._rows["d1"].mono.text().endswith("🧠 BigModel-72B")
+        view.refresh_devices()  # sort/filter/edit rebuild re-applies the cache
+        assert view._cards["d1"].mono.text().endswith("🧠 BigModel-72B")
+        view.cancel_workers()
+        view.deleteLater()
+
+    def test_offline_status_drops_the_stale_model(self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        view._apply_inference_result("d1", {"protocol": 9, "processes": {
+            "x:8080": {"api_port": 8080, "api_port_open": True, "running": True,
+                       "requests_active": 0, "models": ["BigModel-72B"]}}})
+        assert "BigModel-72B" in view._cards["d1"].mono.text()
+        view._on_statuses_finished([("d1", "Desktop", "offline", "")])
+        assert view._cards["d1"].mono.text() == "192.168.1.10"
+        assert view._rows["d1"].mono.text() == "192.168.1.10"
+        view.cancel_workers()
+        view.deleteLater()
+
+
+class TestSortOptions:
+    """Sortierung der Geräteübersicht: ohne MAC, Altvalues fallen auf Name."""
+
+    def test_combo_offers_no_mac_entry(self, qapp, config_with_devices):
+        view = DevicesView(config_with_devices)
+        assert view._sort_keys == ["name", "ip", "status"]
+        assert view.sort_combo.count() == 3
+        view.cancel_workers()
+        view.deleteLater()
+
+    def test_legacy_mac_sort_key_falls_back_to_name(self, qapp, config_with_devices):
+        config_with_devices.config.setdefault("ui", {})["devices_sort_key"] = "mac"
+        assert config_with_devices.get_devices_sort_key() == "name"
+        view = DevicesView(config_with_devices)
+        assert view._sort_key == "name"
+        assert view.sort_combo.currentData() == "name"
+        names = [d["name"] for d in view._sort_devices(
+            config_with_devices.config["devices"])]
+        assert names == ["Desktop", "Laptop", "Server"]
+        view.cancel_workers()
+        view.deleteLater()

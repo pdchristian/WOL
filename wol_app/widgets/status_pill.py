@@ -30,6 +30,16 @@ _BOLT_NAMES = {
     # Same amber bolt, but the tooltip names the reason: an API key is
     # configured while the host service is too old (pre-v10) to use it.
     "warn_key": "pillBoltWarn",
+    # Red struck bolt: the host says its API is up, but this machine could not
+    # reach the port (client-side check, wol_app/inference_probe.py). "up over
+    # there, unreachable from here" is the one case the host-side bolt cannot
+    # express, so it gets its own colour AND its own form.
+    "blocked": "pillBoltBlocked",
+    # Same amber bolt as "warn", different words: the client-side check proved
+    # the watched service is not running (or its port is not listening) on the
+    # target — "not started", not "unreachable". Amber, because there is no
+    # network fault to fix.
+    "not_started": "pillBoltWarn",
 }
 
 #: tooltip key per inference state
@@ -38,6 +48,8 @@ _BOLT_TIPS = {
     "idle": "modern.devices.infer.idle",
     "warn": "modern.devices.infer.warn",
     "warn_key": "modern.devices.infer.warn_key",
+    "blocked": "modern.devices.infer.blocked",
+    "not_started": "modern.devices.infer.not_started",
 }
 
 #: Platform glyph in front of the label — icons are not translatable
@@ -112,13 +124,18 @@ class StatusPill(QWidget):
             self._refresh()
 
     def set_inference(self, state: str) -> None:
-        """Show the inference badge: active/idle/warn/warn_key, or hide it.
+        """Show the inference badge: active/idle/warn/warn_key/blocked/
+        not_started, or hide it.
 
         Driven by the devices view's poll of host protocol v9
         ``requests_active`` — "active" = a job is running right now,
         "idle" = the watched API answers but nothing runs, "warn" = the
         API port is open but activity is unmeasurable, "warn_key" = an API
         key is set but the host service predates v10 and never sends it,
+        "blocked" = the host reports the API up while this machine could not
+        reach the port (last reachability check on the Verwalten screen),
+        "not_started" = that same check proved the watched service is not
+        running on the target (amber bolt — nothing to unblock),
         "hidden" = the watched server is off (port closed) so the bolt is
         cleared.
         """

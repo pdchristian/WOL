@@ -56,6 +56,16 @@ class RepoTest {
     }
 
     @Test
+    fun apiKey_neverStoredInJson() {
+        val r = repo()
+        r.saveDevice(Device(name = "K", mac = "AA:BB:CC:DD:EE:04", apiKey = "sk-geheim"))
+        val stored = r.snapshot.value.devices.first()
+        assertEquals("", stored.apiKey)
+        assertEquals("", r.getApiKey(stored.id)) // ohne SecureStore leer
+        assertFalse(tmp.root.resolve("devices.json").readText().contains("sk-geheim"))
+    }
+
+    @Test
     fun deleteDevice_removesSchedules() {
         val r = repo()
         r.saveDevice(Device(name = "D", mac = "AA:BB:CC:DD:EE:04", id = "dev-x"))

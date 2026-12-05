@@ -50,7 +50,7 @@
   /* ══════════════════════ Demo-Stub (Browser) ═══════════════════════════ */
   var demoDevices = [
     { id: "d1", name: "Fractal", mac: "2C:F0:5D:8E:11:AA", ip: "192.168.2.10", username: "christian",
-      enabled: true, hasPassword: true, watch: ["llama-server.exe:8080", "backup.bat"],
+      enabled: true, hasPassword: true, hasApiKey: true, watch: ["llama-server.exe:8080", "backup.bat"],
       allow_batch: true, batches: [
         { id: "b1", name: "nvidia-smi", script: "nvidia-smi", timeout: 30 },
         { id: "b2", name: "backup.bat", script: "backup.bat", timeout: 300 }] },
@@ -84,7 +84,7 @@
         break;
       case "info": r.data = { versionName: "2.5.3-demo", versionCode: 1, protocol: 4 }; break;
       case "saveDevice":
-        if (p.password) { /* Demo: verwerfen */ }
+        if (p.password || p.api_key) { /* Demo: verwerfen (nativ: SecureStore / Keychain) */ }
         /* Demo: Felder (inkl. batches/allow_batch → Drag-&-Drop-Reihenfolge)
            übernehmen, damit die UI den Round-Trip wie nativ sieht. */
         (function () {
@@ -128,7 +128,9 @@
           processes: [
             { key: "llama-server.exe:8080", running: true, pid: 14432, cpu: 88, ram: 14.2,
               uptime: 3600, model: "Qwen3.8-Flash-256k", apiPort: 8080, apiPortOpen: true,
-              models: ["Qwen3.8-Flash-256k", "DeepSeek-R1-Distill-32B"] },
+              models: ["Qwen3.8-Flash-256k", "DeepSeek-R1-Distill-32B"],
+              modelStates: { "Qwen3.8-Flash-256k": "loaded",
+                             "DeepSeek-R1-Distill-32B": "unloaded" } },
             { key: "backup.bat", running: false, pid: null, cpu: null, ram: null,
               uptime: null, model: null, apiPort: null, apiPortOpen: false, models: [] },
           ],

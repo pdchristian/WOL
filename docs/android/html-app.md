@@ -146,14 +146,21 @@ Syntax-Check: `node --check app.js && node --check bridge.js`.
 ## Windows-Kompatibilität der Geräte-Dateien
 
 - `devices.json` im App-Speicher ist ein **JSON-Array** im Windows-Format
-  (`name, mac, ip, username, enabled, batches, allow_batch, watch_processes`).
-- Passwörter liegen in `EncryptedSharedPreferences` (`pw_<id>`), nie in `devices.json`.
-- **Export** (SAF): JSON-Array mit **Klartext-Passwörtern** – der Windows-Import
-  (`wol_app/device_io.py`) liest Klartext und DPAPI. Überwachte Prozesse
-  (`watch_processes`) werden mit exportiert (leere Liste entfällt).
+  (`name, mac, ip, username, enabled, batches, allow_batch, watch_processes, api_key`).
+- Passwörter und API-Keys liegen in `EncryptedSharedPreferences` (`pw_<id>` ·
+  `key_<id>`), nie in `devices.json`. Das Geräte-Sheet sendet den API-Key
+  (`api_key`) und erhält nur das Flag `hasApiKey` zurück – leeres Feld beim
+  Bearbeiten = gespeicherten Key behalten (wie beim Passwort), nur druckbares
+  ASCII, max. 128 Zeichen. `metrics` sendet `api_key` an den Host Service
+  (Protokoll v10), damit der Inferenz-Blitz auch bei Key-geschützten Servern misst.
+- **Export** (SAF): JSON-Array mit **Klartext-Passwörtern** und Klartext-API-Key –
+  der Windows-Import (`wol_app/device_io.py`) liest beides und verschlüsselt
+  selbst. Überwachte Prozesse (`watch_processes`) werden mit exportiert (leere
+  Liste entfällt).
 - **Import:** JSON-Array; matching per Name (Update) sonst Neuanlage; ungültige
   MACs werden übersprungen; DPAPI-verschlüsselte Passwörter (Base64 ≥ 13 Bytes)
-  können auf Android nicht entschlüsselt werden und werden geleert;
+  und Windows-API-Keys (`enc:` + AES-GCM) können hier nicht entschlüsselt werden
+  und werden geleert (fehlender Schlüssel = bestehende behalten);
   `watch_processes` werden übernommen (fehlender Schlüssel = bestehende behalten).
 
 ## Bekannte Fallstricke

@@ -2,7 +2,7 @@
    Quelle des iOS-Looks: design_prototype/iOS_50.html */
 :root{
     --bg:#000000; --surface:#1c1c1e; --surface-hover:#2c2c2e; --border:#38383a;
-    --text:#ffffff; --text-dim:#98989f; --accent:#00b8a9; --accent-dark:#006b63;
+    --text:#ffffff; --text-dim:#98989f; --text-faint:#85858c; --accent:#00b8a9; --accent-dark:#006b63;
     --accent-text:#032019;
     --online:#30d158; --offline:#ff453a; --unknown:#ff9f0a; --danger:#ff453a;
     --svc:#ff9f0a; --blue:#0a84ff;
@@ -13,7 +13,7 @@
   }
   html[data-theme="light"]{
     --bg:#f2f2f7; --surface:#ffffff; --surface-hover:#e9e9eb; --border:#d1d1d6;
-    --text:#1c1c1e; --text-dim:#6c6c70; --accent:#009688; --accent-dark:#00695f;
+    --text:#1c1c1e; --text-dim:#6c6c70; --text-faint:#74747a; --accent:#009688; --accent-dark:#00695f;
     --accent-text:#ffffff;
     --online:#34c759; --offline:#ff3b30; --unknown:#ff9500; --danger:#ff3b30;
     --svc:#ff9500; --blue:#007aff;
@@ -45,6 +45,8 @@
   .toprow{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:8px}
   .toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center}
   .mono{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--text-dim)}
+  /* Host v11: model the server lists without loading it ("(entladen)"). */
+  .modelOff{color:var(--text-faint);font-size:11px;font-style:italic}
   /* ── Buttons (iOS: radius 10, primary=accent, destructive=danger) ────── */
   .btn{border:1px solid var(--border);border-radius:10px;padding:10px 13px;font-size:13px;
     font-weight:600;background:var(--surface);color:var(--text);cursor:pointer;text-align:center}

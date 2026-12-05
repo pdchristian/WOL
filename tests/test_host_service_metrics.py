@@ -142,7 +142,7 @@ class TestWatchedProcesses:
         monkeypatch.setattr(wol_host_service, "_check_port_loopback",
                             lambda port: True)
         monkeypatch.setattr(wol_host_service, "_fetch_models_and_up",
-                            lambda port, api_key="": ([], False))
+                            lambda port, api_key="": ([], {}, False))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         monkeypatch.setattr(wol_host_service.time, "time", lambda: 3600.0)
@@ -220,10 +220,18 @@ class TestLoadedModels:
             {"id": "plain.gguf", "status": "loaded"},
             "junk",
         ]}
-        names = wol_host_service._models_from_api_json(payload)
-        # alias preferred; loaded + sleeping count, unloaded skipped;
-        # dots inside names preserved, real extension stripped.
+        names, states = wol_host_service._models_from_api_json(payload)
+        # alias preferred; loaded + sleeping stay in `names`, every listed
+        # model (loaded or not) lands in `states` (host protocol v11); dots
+        # inside names preserved, real extension stripped.
         assert names == ["Qwen3.8-Flash-256k-62", "Idle-Model-1.5", "plain"]
+        assert states == {
+            "Qwen3.8-Flash-256k-62": "loaded",
+            "Idle-Model-1.5": "sleeping",
+            # "other/model.gguf" -> file stem, directory dropped.
+            "model": "unloaded",
+            "plain": "loaded",
+        }
 
     def test_parse_api_json_without_status_counts(self):
         # Plain llama.cpp (no model router) - and builds such as the Kolibri
@@ -234,18 +242,32 @@ class TestLoadedModels:
              "object": "model", "owned_by": "llamacpp"},
             {"id": "models/other.gguf"},
         ]}
-        assert wol_host_service._models_from_api_json(payload) == [
-            "Kolibri-1.1-256k", "other"]
-        # An explicit non-resident state is still skipped.
+        assert wol_host_service._models_from_api_json(payload) == (
+            ["Kolibri-1.1-256k", "other"],
+            {"Kolibri-1.1-256k": "loaded", "other": "loaded"})
+        # An explicit non-resident state leaves the model out of `names` but
+        # keeps it in `states` (v11) so the UI can label it "(entladen)".
         assert wol_host_service._models_from_api_json(
-            {"data": [{"id": "x", "status": {"value": "unloaded"}}]}) == []
+            {"data": [{"id": "x", "status": {"value": "unloaded"}}]}) == (
+            [], {"x": "unloaded"})
+
+    def test_parse_api_json_router_states_unloaded(self):
+        """llama-swap / router states are listed but not serving (v11)."""
+        payload = {"data": [
+            {"id": "a.gguf", "status": {"value": "not_loaded"}},
+            {"id": "b.gguf", "status": {"value": "no_empty_slots"}},
+            {"id": "c.gguf", "status": {"value": "Sleeping"}},
+        ]}
+        assert wol_host_service._models_from_api_json(payload) == (
+            ["c"],
+            {"a": "unloaded", "b": "unloaded", "c": "sleeping"})
 
     def test_parse_api_json_malformed(self):
-        assert wol_host_service._models_from_api_json({}) == []
+        assert wol_host_service._models_from_api_json({}) == ([], {})
         assert wol_host_service._models_from_api_json(
-            {"data": "nope"}) == []
+            {"data": "nope"}) == ([], {})
         assert wol_host_service._models_from_api_json(
-            {"data": [{"status": {"value": "loaded"}}]}) == []
+            {"data": [{"status": {"value": "loaded"}}]}) == ([], {})
 
     def test_fetch_loaded_models_ok(self, monkeypatch):
         body = json.dumps({"data": [
@@ -290,7 +312,7 @@ class TestLoadedModels:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["Qwen3.8-Flash-256k-50", "glm-4.7-air"], True))
+            lambda port, api_key="": (["Qwen3.8-Flash-256k-50", "glm-4.7-air"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         wol_host_service._WATCH_PROCS.clear()
@@ -320,7 +342,7 @@ class TestLoadedModels:
         called = []
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": called.append(port) or ([], False))
+            lambda port, api_key="": called.append(port) or ([], {}, False))
         wol_host_service._WATCH_PROCS.clear()
         try:
             result = wol_host_service._watched_processes(
@@ -345,7 +367,7 @@ class TestLoadedModels:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["Qwen3.8-Flash-256k-62", "glm-4.7-air"], True))
+            lambda port, api_key="": (["Qwen3.8-Flash-256k-62", "glm-4.7-air"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         monkeypatch.setattr(
@@ -645,7 +667,7 @@ class TestModelThroughput:
 
         def models(port, api_key=""):
             order.append("models")
-            return ["M"], True
+            return ["M"], {}, True
 
         def tps(port, model, api_key=""):
             order.append("throughput")
@@ -866,7 +888,7 @@ class TestApiCapabilityProbe:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["qwen3.8-flash-next-iq3_s"], True))
+            lambda port, api_key="": (["qwen3.8-flash-next-iq3_s"], {}, True))
         monkeypatch.setattr(
             wol_host_service, "_probe_api_identity",
             lambda port, api_up=False, api_key="": {
@@ -917,7 +939,7 @@ class TestApiCapabilityProbe:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["srv-model"], True))
+            lambda port, api_key="": (["srv-model"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {"api_kind": "openai"})
         wol_host_service._WATCH_PROCS.clear()
@@ -1066,7 +1088,7 @@ class TestRequestsActive:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["m"], True))
+            lambda port, api_key="": (["m"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         monkeypatch.setattr(wol_host_service, "_fetch_model_metrics",
@@ -1096,7 +1118,7 @@ class TestRequestsActive:
                             lambda port: True)
         monkeypatch.setattr(
             wol_host_service, "_fetch_models_and_up",
-            lambda port, api_key="": (["m"], True))
+            lambda port, api_key="": (["m"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         monkeypatch.setattr(wol_host_service, "_fetch_model_metrics",
@@ -1697,7 +1719,7 @@ class TestApiKeyProbing:
 
         def fake_models(port, api_key=""):
             seen["models"] = api_key
-            return (["strata-m"], True)
+            return (["strata-m"], {}, True)
 
         def fake_activity(port, api_key=""):
             seen["activity"] = api_key

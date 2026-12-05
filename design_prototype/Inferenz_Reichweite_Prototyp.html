@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<!-- ══════════════════════════════════════════════════════════════════════════
+     Prototyp: Inferenz-Erreichbarkeit „von diesem PC aus" prüfen
+     Vorschlag: B = Prüfbereich in „Verwalten" (Quelle der Information)
+                A = neuer Blitz-Zustand „blocked" im Status-Pill (Warnleuchte)
+     Stil: Tokens aus modern_theme.py / app.css, Pill aus Inferenz_Kachel.html
+     ══════════════════════════════════════════════════════════════════════════ -->
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototyp – Inferenz-Erreichbarkeit prüfen (A und B)</title>
+<style>
+  /* ══ Tokens = modern_theme.py DARK/LIGHT (identisch zu app.css) ════════ */
+  html[data-theme="dark"]{
+    --bg:#0f1115; --surface:#1a1d24; --surface-hover:#232733; --border:#2c303a;
+    --text:#e6e8ee; --text-dim:#9aa0ab; --text-faint:#7c838f;
+    --accent:#00b8a9; --accent-dark:#006b63; --accent-text:#032019;
+    --online:#22c55e; --offline:#ef4444; --unknown:#f59e0b; --danger:#e0485a;
+    --svc:#f97316; --blue:#60a5fa;
+  }
+  html[data-theme="light"]{
+    --bg:#f3f4f7; --surface:#ffffff; --surface-hover:#eef0f4; --border:#d8dbe2;
+    --text:#1b1e24; --text-dim:#5b6270; --text-faint:#6e7684;
+    --accent:#009688; --accent-dark:#00695f; --accent-text:#ffffff;
+    --online:#16a34a; --offline:#dc2626; --unknown:#d97706; --danger:#dc2637;
+    --svc:#ea580c; --blue:#2563eb;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:"Segoe UI",system-ui,sans-serif}
+  body{background:var(--bg);color:var(--text);min-height:100vh;padding:28px 30px 80px}
+  .wrap{max-width:1240px;margin:0 auto}
+  h1{font-size:21px;font-weight:600;margin-bottom:4px}
+  .sub{color:var(--text-dim);font-size:12.5px;margin-bottom:18px;line-height:1.6}
+  .sub code{background:var(--surface-hover);border-radius:5px;padding:1px 6px;font-family:Consolas,monospace;font-size:11.5px}
+  .themeToggle{position:fixed;top:14px;right:14px;display:flex;gap:4px;background:var(--surface);
+    border:1px solid var(--border);border-radius:10px;padding:4px;z-index:90}
+  .themeToggle button{border:none;background:none;color:var(--text-dim);font-size:12px;
+    padding:6px 12px;border-radius:7px;cursor:pointer;font-weight:600}
+  .themeToggle button.on{background:var(--accent);color:var(--accent-text)}
+  h2{font-size:15.5px;font-weight:600;margin:34px 0 6px}
+  h3{font-size:13.5px;font-weight:600;margin:18px 0 6px}
+  .hint{color:var(--text-dim);font-size:12.5px;line-height:1.75;margin-bottom:14px}
+  .hint code,.note code,td code{background:var(--surface-hover);border-radius:5px;padding:1px 6px;
+    font-family:Consolas,monospace;font-size:11.5px}
+
+  /* ══ Vergleich A / B ═══════════════════════════════════════════════════ */
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){.cols{grid-template-columns:1fr}}
+  .opt{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px}
+  .opt.win{border-color:var(--accent);box-shadow:0 0 0 1px rgba(0,184,169,.25)}
+  .opt h3{margin:0 0 8px;font-size:14px}
+  .opt ul{margin:8px 0 0 18px;font-size:12.5px;color:var(--text-dim);line-height:1.8}
+  .opt li{margin-bottom:3px}
+  .tag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:6px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+  .tag.q{background:rgba(0,184,169,.16);color:var(--accent)}
+  .tag.n{background:rgba(249,115,22,.16);color:var(--svc)}
+  .verdict{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:14px 18px;
+    font-size:13px;line-height:1.8;margin-top:16px}
+  .verdict b{color:var(--accent)}
+
+  table{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:8px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top;color:var(--text-dim)}
+  th{color:var(--text);font-weight:600;font-size:12px}
+  td b{color:var(--text)}
+
+  /* ══ App-Rahmen (Nachbau app.css: .phone/.screen/.bottomnav) ═══════════ */
+  .stage{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .phone{width:430px;flex-shrink:0;background:var(--bg);border:1px solid var(--border);
+    border-radius:22px;overflow:hidden;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+  .screen{height:760px;overflow-y:auto;padding:14px 16px 92px;display:none;animation:fade .18s}
+  .screen.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  .bottomnav{position:absolute;left:0;right:0;bottom:0;display:flex;background:var(--surface);
+    border-top:1px solid var(--border);padding:8px 2px 12px;z-index:20}
+  .nav{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;
+    border:none;color:var(--text-dim);font-size:9px;cursor:pointer;padding:6px 0;position:relative}
+  .nav .i{font-size:19px}
+  .nav.active{color:var(--accent);font-weight:700}
+  .nav .nb{position:absolute;top:2px;left:58%;font-size:9px;background:var(--danger);color:#fff;
+    border-radius:8px;padding:1px 5px;font-weight:700}
+  .pageTitle{font-size:21px;font-weight:600}
+  .pageSub{color:var(--text-dim);font-size:12px;margin-top:2px;line-height:1.6}
+  .sectionHeading{font-size:14px;font-weight:600;color:var(--text-dim);margin:18px 0 8px}
+  .toprow{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:8px}
+  .toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap}
+  .mono{font-family:Consolas,monospace;font-size:12px;color:var(--text-dim)}
+  .btn{border:1px solid var(--border);border-radius:9px;padding:10px 13px;font-size:13px;font-weight:600;
+    background:var(--surface);color:var(--text);cursor:pointer}
+  .btn:disabled{opacity:.45;cursor:default}
+  .btn.primary{background:var(--accent);color:var(--accent-text);border:none}
+  .btn.small{padding:7px 10px;font-size:12px}
+  .iconBtn{width:36px;height:36px;flex-shrink:0;border:1px solid var(--border);border-radius:9px;
+    background:var(--surface);color:var(--text);font-size:15px;cursor:pointer;display:inline-flex;
+    align-items:center;justify-content:center}
+  .spacer{flex:1}
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .row64{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px}
+  .sep{height:1px;background:var(--border)}
+  .rowTitle{font-size:14px;font-weight:600}
+  .rowInfo{flex:1;min-width:0}
+  .rowInfo .mono{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rowInfo .mono.wrap{white-space:normal;overflow:visible;text-overflow:clip}
+  .tiles{display:flex;gap:6px;align-items:center}
+  .tileBtn{width:36px;height:36px;border:1px solid var(--border);border-radius:10px;background:var(--surface);
+    font-size:15px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:var(--text)}
+  .tileBtn:active{background:var(--accent);border-color:var(--accent)}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0}
+  .dotOnline{background:var(--online);box-shadow:0 0 8px var(--online)}
+  .dotOffline{background:var(--offline)}
+  .togRow{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 14px}
+  .toggle{width:42px;height:24px;border-radius:999px;background:var(--border);position:relative;cursor:pointer;flex-shrink:0}
+  .toggle.on{background:var(--accent)}
+  .toggle i{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+  .toggle.on i{left:21px}
+
+  /* ══ Ergebnis-Badge einer Prüfung ══════════════════════════════════════ */
+  .res{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;border-radius:999px;
+    padding:4px 10px;flex-shrink:0;white-space:nowrap}
+  .res.ok{background:rgba(34,197,94,.15);color:var(--online)}
+  .res.warn{background:rgba(245,158,11,.15);color:var(--unknown)}
+  .res.bad{background:rgba(224,72,90,.16);color:var(--danger)}
+  .res.skip{background:var(--surface-hover);color:var(--text-faint)}
+  .res.run{background:rgba(96,165,250,.15);color:var(--blue)}
+
+  .summary{display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:var(--surface);
+    border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+  .summary .stamp{font-family:Consolas,monospace;font-size:11px;color:var(--text-faint)}
+  .kpi{display:flex;flex-direction:column;font-size:11px;color:var(--text-dim)}
+  .kpi b{font-size:16px}
+  .kpi.ok b{color:var(--online)}.kpi.warn b{color:var(--unknown)}.kpi.bad b{color:var(--danger)}
+
+  .progress{height:4px;background:var(--surface-hover);border-radius:3px;overflow:hidden;margin:8px 0 4px}
+  .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+  .spin{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--blue);
+    border-top-color:transparent;animation:sp .7s linear infinite;vertical-align:-1px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* ══ Status-Pill (Nachbau status_pill.py) + Blitz-Zustände ═════════════ */
+  .statusPill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:3px 11px 3px 8px;
+    background:var(--surface-hover);border:1px solid var(--border)}
+  .statusPill .dot{width:9px;height:9px}
+  .pillText{font-size:11.5px;font-weight:600;white-space:nowrap}
+  .infer{width:15px;height:15px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;cursor:help}
+  .infer svg{width:15px;height:15px}
+  .infer.on{color:var(--svc);animation:zap 1.5s ease-in-out infinite;filter:drop-shadow(0 0 5px rgba(249,115,22,.55))}
+  .infer.idle{color:var(--text-dim);opacity:.5}
+  .infer.warn{color:var(--unknown);opacity:.85}
+  /* NEU (Vorschlag A): von DIESER PC nicht erreichbar → rot + Strich + Glow.
+     Warn bleibt amber (Messbarkeit), rot = Netzwerkpfad defekt. */
+  .infer.blocked{color:var(--danger);filter:drop-shadow(0 0 4px rgba(224,72,90,.6))}
+  @keyframes zap{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.9)}}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;font-size:12px;color:var(--text-dim);
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;line-height:1.6}
+  .legend div{display:inline-flex;align-items:flex-start;gap:7px;max-width:230px}
+
+  /* ══ Sheet (Detail-Blatt wie app.js #sheet) ════════════════════════════ */
+  .overlay{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .18s;z-index:30}
+  .overlay.show{opacity:1;pointer-events:auto}
+  .sheet{position:absolute;left:0;right:0;bottom:0;max-height:92%;overflow-y:auto;background:var(--surface);
+    border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:16px;transform:translateY(102%);
+    transition:transform .2s;z-index:40}
+  .sheet.show{transform:none}
+  .sheet h4{font-size:15px;font-weight:600;margin-bottom:2px}
+  .sheet .shSub{font-family:Consolas,monospace;font-size:11.5px;color:var(--text-dim);margin-bottom:12px}
+  .step{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border)}
+  .stepIco{width:20px;height:20px;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;
+    justify-content:center;font-size:11px;font-weight:700}
+  .stepIco.ok{background:rgba(34,197,94,.16);color:var(--online)}
+  .stepIco.bad{background:rgba(224,72,90,.18);color:var(--danger)}
+  .stepIco.warn{background:rgba(245,158,11,.16);color:var(--unknown)}
+  .stepIco.skip{background:var(--surface-hover);color:var(--text-faint)}
+  .stepBody{flex:1;min-width:0}
+  .stepName{font-size:13px;font-weight:600;font-family:Consolas,monospace}
+  .stepDet{font-family:Consolas,monospace;font-size:11.5px;color:var(--text-dim);margin-top:2px;line-height:1.6}
+  .stepMs{font-family:Consolas,monospace;font-size:11px;color:var(--text-faint);flex-shrink:0;padding-top:2px}
+  .fix{background:rgba(0,184,169,.1);border-left:3px solid var(--accent);border-radius:0 10px 10px 0;
+    padding:10px 12px;font-size:12px;line-height:1.7;color:var(--text-dim);margin-top:12px}
+  .fix b{color:var(--text)}
+  .fix code{background:var(--surface-hover);border-radius:5px;padding:1px 5px;font-family:Consolas,monospace;font-size:11px}
+  .vs{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
+  .vsCell{flex:1;min-width:150px;background:var(--surface-hover);border-radius:10px;padding:9px 11px;font-size:11.5px}
+  .vsCell .k{color:var(--text-faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px}
+  .vsCell .v{font-weight:700;margin-top:3px}
+  .vsCell .v.g{color:var(--online)}.vsCell .v.r{color:var(--danger)}.vsCell .v.a{color:var(--unknown)}
+
+  .note{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:15px 17px;
+    font-size:12.5px;color:var(--text-dim);line-height:1.8;margin-top:20px}
+  .note b{color:var(--text)}
+  .note ul{margin:6px 0 0 18px}
+  .note li{margin-bottom:5px}
+  .side{flex:1;min-width:330px}
+</style>
+</head>
+<body>
+<div class="themeToggle">
+  <button id="btnDark" class="on" onclick="setTheme('dark')">Dunkel</button>
+  <button id="btnLight" onclick="setTheme('light')">Hell</button>
+</div>
+
+<div class="wrap">
+  <h1>Inferenz-Erreichbarkeit von <em>diesem</em> PC prüfen <span class="tag n">+ Prüfbereich · + Blitz-Zustand</span></h1>
+  <div class="sub">
+    Prototyp · 2026-12-05 · Bezug: Host Service <b>Protokoll v11</b> (<code>api_port_open</code>, <code>api_up</code>,
+    <code>api_features</code>, <code>requests_active</code>, <code>api_key</code> seit v10). Der Blitz in der
+    Statusanzeige entsteht heute <b>auf dem Ziel-PC</b> (Loopback-Probe <code>127.0.0.1:8080</code>). Was fehlt, ist die
+    Antwort auf „komme <b><em>ich</em></b> von meinem Client aus an <code>192.168.2.62:8080</code> – und akzeptiert der
+    Server meinen Key?" Diese Frage stellt heute keine Anzeige.
+  </div>
+
+  <!-- ══════════════════ 1 · Die zwei Fragen ══════════════════ -->
+  <h2>1 · Warum das zwei verschiedene Fragen sind</h2>
+  <div class="hint">
+    Dieselbe Port, zwei unabhängige Pfade. Der bestehende Blitz kann den rechten Pfad <b>nicht</b> abbilden – er sieht
+    ihn schlicht nicht. Ein Server, der nur auf <code>127.0.0.1</code> lauscht, meldet „Port offen" und ist für jeden
+    Client im Netz trotzdem unerreichbar.
+  </div>
+  <table>
+    <tr><th></th><th>Pfad heute (Blitz ⚡)</th><th>Pfad, den Sie meinen (neu)</th></tr>
+    <tr><td><b>Wer fragt?</b></td><td>Host Service <b>auf dem Ziel-PC</b></td><td>Der Client, den Sie gerade benutzen (Desktop-App / Handy)</td></tr>
+    <tr><td><b>Wohin?</b></td><td><code>http://127.0.0.1:8080</code> – Loopback, Firewall egal</td><td><code>http://192.168.2.62:8080</code> – durch Switch, VLAN, Firewall des Ziel-PC</td></tr>
+    <tr><td><b>Was beantwortet er?</b></td><td>„Laufen die überwachten Prozesse, und ist die API auf dem Host selbst ansprechbar?"</td><td>„Ist der Port für mich erreichbar, antwortet HTTP, und <b>akzeptiert der Server meinen API-Key</b>?"</td></tr>
+    <tr><td><b>Fehler, die nur der neue Pfad sieht</b></td><td>—</td><td>Firewall blockiert Port · Server bindet nur <code>127.0.0.1</code> · falsche IP im Gerät · VLAN-/Gastnetz-Isolation · Key falsch oder nicht gesetzt (401)</td></tr>
+  </table>
+
+  <!-- ══════════════════ 2 · A vs B ══════════════════ -->
+  <h2>2 · Ihre Vorschläge A und B – was davon trägt</h2>
+  <div class="cols">
+    <div class="opt">
+      <h3>A · Blitz im Status-Pill anpassen <span class="tag q">als Warnleuchte</span></h3>
+      <ul>
+        <li><b>Pro:</b> sitzt dort, wo Sie hinschauen (Kachel <em>und</em> Liste), keine neue Navigation, beantwortet „ist das Problem bei mir?" ohne Klick.</li>
+        <li><b>Contra:</b> ein Glyph trägt bereits vier Bedeutungen (<code>active</code> / <code>idle</code> / <code>warn</code> / <code>warn_key</code>). Ein fünfter Zustand („Host sagt okay, mein PC kommt nicht durch") braucht eine eindeutige Zeichensprache.</li>
+        <li><b>Ausschlaggebend:</b> der Pill wird permanent neu gezeichnet. Er darf dafür nicht dauerhaft Ports klopfen – das erzeugt Firewall-Lärm, kostet Zeit und verschickt Ihren Key.</li>
+      </ul>
+    </div>
+    <div class="opt win">
+      <h3>B · Prüfbereich in „Verwalten" <span class="tag q">als Messstelle</span></h3>
+      <ul>
+        <li><b>Pro:</b> Diagnose braucht <em>Erklärung</em>, nicht ein Symbol: fünf geprüfte Stufen, Laufzeiten, HTTP-Status, „was behebt das?" – und einen Bericht zum Kopieren.</li>
+        <li><b>Pro:</b> läuft <b>auf Knopfdruck</b> (plus einmal nach Konfigänderung). Kein Dauerpoll, keine Key-Requests im 10-Sekunden-Takt.</li>
+        <li><b>Pro:</b> passt genau nach „Verwalten" = Geräte pflegen, Scan, Import/Export. Desktop (<code>manage_view.py</code>) und Mobile (<code>renderManage()</code>) haben denselben Bereich.</li>
+        <li><b>Contra:</b> man muss hingehen – deshalb die Warnleuchte aus A obendrauf.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="verdict">
+    <b>Empfehlung: B als Messstelle, A als Ableitung.</b> Der Check wohnt in <b>Verwalten → Inferenz-Erreichbarkeit</b>
+    und ist die <b>einzige</b> Stelle, die Verbindungen aufbaut. Sein letztes Ergebnis wird pro Gerät und Port gecacht
+    (<code>ui.inference_check</code> in <code>config.json</code>, mit Zeitstempel). Der Status-Pill bekommt daraus
+    <b>einen</b> neuen Zustand: <b>blocked</b> – rot durchgestrichener Blitz, immer dann, wenn der Host Service die API
+    als offen meldet (<code>api_port_open</code> / <code>api_up</code>), der letzte Client-Check sie aber nicht
+    erreichen konnte. Das ist exakt Ihr Fall „Inferenz-Host aktiv, aber von diesem PC nicht erreichbar". Alles andere
+    (<code>active</code> / <code>idle</code> / <code>warn</code> / <code>warn_key</code>) bleibt unverändert: der Pill
+    wird nie zum Poller, er liest nur, was B zuletzt gemessen hat (max. 24 h alt, sonst gilt wieder die Host-Sicht).
+  </div>
+
+  <!-- ══════════════════ 3 · Interaktiver Prototyp ══════════════════ -->
+  <h2>3 · Interaktiver Prototyp</h2>
+  <div class="hint">
+    „Jetzt prüfen" spielt die fünf Stufen mit realistischen Laufzeiten durch. Eine Ergebniszelle antippen öffnet das
+    Detail-Blatt mit Gegenüberstellung Host-Sicht / LAN-Sicht. Unten links auf „Geräte" wechseln, um den neuen Blitz
+    in der Statusanzeige zu sehen.
+  </div>
+  <div class="stage">
+
+    <div class="phone">
+      <div class="screen active" id="s-manage"></div>
+      <div class="screen" id="s-devices"></div>
+      <div class="bottomnav">
+        <button class="nav" data-nav="devices"><span class="i">💻</span><span>Geräte</span><span class="nb" id="navBadge" style="display:none">1</span></button>
+        <button class="nav active" data-nav="manage"><span class="i">🔧</span><span>Verwalten</span></button>
+        <button class="nav"><span class="i">🕒</span><span>Zeitplan</span></button>
+        <button class="nav"><span class="i">📋</span><span>Protokolle</span></button>
+        <button class="nav"><span class="i">⚙️</span><span>Einstellungen</span></button>
+      </div>
+      <div class="overlay" id="ov"></div>
+      <div class="sheet" id="sheet"></div>
+    </div>
+
+    <div class="side">
+      <h3>Die geprüften Stufen (pro Watch-Eintrag)</h3>
+      <div class="panel" id="stepsDoc"></div>
+      <h3>Blitz-Zustände – bestehend <span class="tag q">+1 neu</span></h3>
+      <div class="legend" id="legend"></div>
+      <div class="note">
+        <b>Warum nicht dauerhaft im Blitz?</b> Der Inferenz-Sweep pollt alle 10 s. Ein Client-Check pro Port kostet bis
+        zu 4 s (2 s <code>connect</code> + 2 s HTTP) und schickt Ihren API-Key. Auf sechs Geräten mit je zwei
+        Watch-Einträgen wären das dauerhaft 12 Request-Paare – genau das Muster, das Firewall-Regeln bestrafen.
+        Deshalb: <b>manuell plus nach Konfigänderung</b>, Ergebnis gecacht, der Blitz liest nur den Cache.
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 4 · Umsetzung ══════════════════ -->
+  <h2>4 · Wo es landen würde</h2>
+  <table>
+    <tr><th>Bereich</th><th>Datei</th><th>Änderung</th></tr>
+    <tr><td><b>Prüfkern (neu)</b></td><td><code>wol_app/inference_probe.py</code></td>
+      <td><code>probe_endpoint(ip, port, api_key)</code> → <code>{dns, tcp, http, status, key, metrics, ms}</code>. Nutzt
+        <code>socket.create_connection</code> (2 s) und denselben HTTP-Kopf wie der Host (<code>GET /v1/models</code>,
+        <code>Authorization: Bearer</code>). Der Key erscheint maskiert (<code>sk-…3f9</code>), nie im Klartext –
+        wie <code>_sanitize_api_key()</code> auf Host-Seite.</td></tr>
+    <tr><td><b>Worker</b></td><td><code>wol_app/metrics_worker.py</code></td>
+      <td><code>InferenceCheckWorker</code> nach Vorbild von <code>InferenceSweepWorker</code>: maximal 4 parallel,
+        single-flight, ein Event pro Gerät → die Zeile aktualisiert sich einzeln.</td></tr>
+    <tr><td><b>Oberfläche B</b></td><td><code>wol_app/views/manage_view.py</code></td>
+      <td>Abschnitt <i>Inferenz-Erreichbarkeit</i> unter dem Netzwerk-Scan: Zusammenfassung, <i>Jetzt prüfen</i>,
+        Ergebnis pro Watch-Eintrag, Detail-Dialog, <i>Bericht kopieren</i> → Eintrag in <code>logs_view.py</code>.</td></tr>
+    <tr><td><b>Oberfläche A</b></td><td><code>wol_app/widgets/status_pill.py</code></td>
+      <td>Ein Eintrag in <code>_BOLT_NAMES</code> / <code>_BOLT_TIPS</code>: <code>blocked</code> →
+        <code>pillBoltBlocked</code> (rot + Schrägstrich, QSS wie <code>pillBoltWarn</code>), Tooltip
+        <code>modern.devices.infer.blocked</code>. <code>devices_view.py</code> setzt ihn aus dem gecachten Check.</td></tr>
+    <tr><td><b>Mobile</b></td><td><code>app.js</code> · <code>bridge.js</code> · Kotlin</td>
+      <td><code>renderManage()</code> erhält denselben Abschnitt (Demo-Stub in <code>bridge.js</code> wie bei
+        <code>scanStart</code>). Neu: Bridge-Methode <code>inferenceProbe</code> (Java <code>Socket</code> +
+        <code>HttpURLConnection</code>) – WebView-JS darf kein TCP. <b>Lücke vorher:</b> das Geräteblatt der App hat
+        noch kein API-Key-Feld (Desktop seit 2.5.1); für den Check muss es nachgezogen werden.</td></tr>
+    <tr><td><b>Protokoll</b></td><td><code>wol_host_service*.py</code>, <code>protocol/</code></td>
+      <td><b>Keine Pflichtänderung</b> – v11 liefert <code>api_port_open</code> / <code>api_up</code> /
+        <code>api_features</code>, womit der Client Host-Sicht und eigene Messung vergleichen kann. Optional v12:
+        Host meldet <code>api_bind</code> (<code>127.0.0.1</code> gegen <code>0.0.0.0</code>) – dann sagt die Diagnose
+        „Server lauscht nur lokal" statt „Port blockiert".</td></tr>
+    <tr><td><b>Übersetzung</b></td><td><code>wol_app/locales/*.json</code></td>
+      <td>rund 12 neue Schlüssel × 4 Sprachen (<code>manage.infer.*</code>, <code>modern.devices.infer.blocked</code>).</td></tr>
+  </table>
+
+  <div class="note">
+    <b>Erkennungslogik des Blitz-Zustands <code>blocked</code></b>
+    <ul>
+      <li>Host meldet <code>api_port_open = true</code> (oder <code>requests_active</code> ist vorhanden) <b>und</b></li>
+      <li>der letzte Client-Check für dieselbe IP und Port endete mit TCP-Fehler oder HTTP-Timeout <b>und</b></li>
+      <li>der Cache ist jünger als 24 h – sonst fällt der Pill auf die Host-Sicht zurück (<code>idle</code> / <code>warn</code>).</li>
+    </ul>
+    <b>401 wird nicht <code>blocked</code>:</b> das ist ein Key-Problem, dafür gibt es bereits <code>warn_key</code>;
+    der Check liefert die präzise Meldung („Server verlangt Key, am Gerät ist keiner" / „Key verworfen").
+    <b>200 ohne Key</b> gilt als in Ordnung, der Bericht merkt aber an: Server steht offen im Netz –
+    Hinweis auf <code>--api-key</code>.
+  </div>
+</div>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   inferenz_reichweite_prototyp.js – Logik zu Inferenz_Reichweite_Prototyp.html
+   Daten spiegeln demoDevices aus bridge.js; die Prüfergebnisse sind geseedet,
+   damit der Prototyp determinisch bleibt (kein echtes Netz im Browser).
+   ══════════════════════════════════════════════════════════════════════════ */
+"use strict";
+
+const ZAP = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/></svg>';
+function ZAP_SLASH() {
+  return '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">'
+    + '<path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/>'
+    + '<path d="M4.5 3.5 19.5 20.5" stroke="var(--surface-hover)" stroke-width="6" stroke-linecap="round" fill="none"/>'
+    + '<path d="M4.5 3.5 19.5 20.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>';
+}
+
+/* ── Seed: Host-Sicht (metrics, v11) + erwartetes LAN-Ergebnis ─────────── */
+const devices = [
+  { id: "d1", name: "Fractal", ip: "192.168.2.10", os: "🪟 Windows", status: "online",
+    watch: [{ key: "llama-server.exe:8080", port: 8080, mask: "sk-…3f9" }],
+    host: { open: true, up: true, activity: "idle", kind: "llama.cpp", models: "Qwen3.8-Flash-256k" },
+    expect: { tcp: "ok", http: "200", key: "ok", metrics: "ok",
+      ms: { dns: 2, tcp: 3, http: 41, key: 38, metrics: 612 } } },
+
+  { id: "d2", name: "SERVER-01", ip: "192.168.2.62", os: "🪟 Windows", status: "online",
+    watch: [{ key: ":8080", port: 8080, mask: "sk-…a71" }],
+    host: { open: true, up: true, activity: "active", kind: "Strata", models: "Qwen3.8-Flash-Next-IQ3_S" },
+    expect: { tcp: "ok", http: "401", key: "bad", metrics: "-",
+      ms: { dns: 3, tcp: 4, http: 26, key: null, metrics: null } } },
+
+  { id: "d3", name: "SERVER-02", ip: "192.168.2.20", os: "🐧 Ubuntu", status: "online",
+    watch: [{ key: "ollama:11434", port: 11434, mask: "" }],
+    host: { open: true, up: true, activity: "idle", kind: "openai", models: "qwen3.8-flash-next-iq3_s" },
+    expect: { tcp: "timeout", http: "-", key: "-", metrics: "-",
+      ms: { dns: 2, tcp: 2000, http: null, key: null, metrics: null } } },
+
+  { id: "d4", name: "NAS-01", ip: "192.168.2.33", os: "🐧 Ubuntu", status: "online",
+    watch: [{ key: "llama-server:8081", port: 8081, mask: "" }],
+    host: { open: true, up: false, activity: "warn", kind: "openai", models: "" },
+    expect: { tcp: "ok", http: "401", key: "missing", metrics: "-",
+      ms: { dns: 4, tcp: 5, http: 33, key: null, metrics: null } } },
+
+  { id: "d5", name: "A4-TV", ip: "192.168.2.111", os: "❓ Unbekannt", status: "offline",
+    watch: [{ key: ":8080", port: 8080, mask: "" }],
+    host: { open: false, up: false, activity: "none", kind: "", models: "" },
+    expect: null },
+];
+
+const STEP_DOC = [
+  ["Host", "IP vorhanden / Name auflösbar", "Gerät hat keine IP, oder der DNS-Name schlägt fehl."],
+  ["TCP", "connect(ip:port) in höchstens 2 s", "Firewall des Ziel-PC, falsche Portangabe im Gerät, oder der Server lauscht nur auf 127.0.0.1."],
+  ["HTTP", "GET /v1/models", "Port offen, aber kein OpenAI-artiger Dienst dahinter — andere Anwendung oder falsche Portzahl."],
+  ["API-Key", "200 mit „Authorization: Bearer“", "401 = Server verlangt einen Key: am Gerät ist keiner gesetzt, oder der gesetzte passt nicht."],
+  ["Aktivität", "GET /metrics in höchstens 2 s", "Wie heute: /metrics fehlt oder ist zu langsam — Aktivität nicht messbar, Blitz durchgestrichen."],
+];
+
+const state = { checks: {}, running: false, runningFor: null, pct: 0, auto: false, stamp: "" };
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ══════════════════ Auswertung eines Check-Ergebnisses ══════════════════ */
+function verdictOf(d) {
+  const c = state.checks[d.id];
+  if (!c) return null;
+  if (c.skipped) return { cls: "skip", label: "übersprungen" };
+  if (c.tcp === "timeout" || c.tcp === "fail") return { cls: "bad", label: "Port blockiert" };
+  if (c.http === "401") return { cls: "warn", label: c.key === "missing" ? "401 · Key fehlt" : "401 · Key falsch" };
+  if (c.http !== "200") return { cls: "bad", label: "HTTP " + c.http };
+  if (c.metrics !== "ok") return { cls: "warn", label: "API ok, /metrics fehlt" };
+  return { cls: "ok", label: "erreichbar · Key ok" };
+}
+
+/* ══════════════════ Blitz-Zustand des Pills ═════════════════════════════ */
+function boltOf(d) {
+  if (d.status !== "online" || !d.watch.length) return "none";
+  const c = state.checks[d.id];
+  if (c && !c.skipped && (c.tcp === "timeout" || c.tcp === "fail")) return "blocked";
+  if (!d.host.open) return "none";
+  if (d.host.activity === "active") return "on";
+  if (d.host.activity === "idle") return "idle";
+  return "warn";
+}
+function boltHtml(st) {
+  if (st === "none") return "";
+  const glyph = (st === "warn" || st === "blocked") ? ZAP_SLASH() : ZAP;
+  const tips = {
+    on: "Inferenz: auf dem Host läuft gerade ein Job.",
+    idle: "Inferenz: API auf dem Host erreichbar, aber idle.",
+    warn: "Inferenz: API-Port auf dem Host offen, Aktivität nicht messbar.",
+    blocked: "Inferenz-Host aktiv, aber von DIESEM PC nicht erreichbar (Port blockiert). Zuletzt geprüft "
+      + (state.stamp || "soeben") + " – Details in Verwalten.",
+  };
+  return '<i class="infer ' + st + '" title="' + esc(tips[st]) + '">' + glyph + "</i>";
+}
+function pill(d) {
+  return '<span class="statusPill">' + boltHtml(boltOf(d))
+    + '<span class="dot ' + (d.status === "online" ? "dotOnline" : "dotOffline") + '"></span>'
+    + '<span class="pillText">' + esc(d.os) + "</span></span>";
+}
+
+/* ══════════════════ Screen: Verwalten ═══════════════════════════════════ */
+function renderManage() {
+  const done = devices.filter(d => state.checks[d.id]);
+  const count = cls => devices.filter(d => { const v = verdictOf(d); return v && v.cls === cls; }).length;
+  const stamp = state.stamp ? "zuletzt " + state.stamp : "noch nie geprüft";
+
+  const rows = devices.map((d, i) => {
+    const v = verdictOf(d);
+    const badge = (state.running && state.runningFor === d.id)
+      ? '<span class="res run"><span class="spin"></span> prüfe …</span>'
+      : v ? '<span class="res ' + v.cls + '">' + esc(v.label) + "</span>"
+          : '<span class="res skip">offen</span>';
+    const sub = d.watch.map(w => w.key + (w.mask ? " · 🔑 " + w.mask : " · 🔓")).join("   ") || "kein Watch-Eintrag";
+    return (i ? '<div class="sep"></div>' : "")
+      + '<div class="row64" data-act="detail" data-id="' + d.id + '" style="cursor:pointer">'
+      + '<span class="dot ' + (d.status === "online" ? "dotOnline" : "dotOffline") + '"></span>'
+      + '<div class="rowInfo"><div class="rowTitle">' + esc(d.name) + "</div>"
+      + '<span class="mono">' + esc(d.ip + " · " + sub) + "</span></div>"
+      + badge + "</div>";
+  }).join("");
+
+  document.getElementById("s-manage").innerHTML = `
+    <div class="toprow"><div><div class="pageTitle">Verwalten</div>
+      <div class="pageSub">Geräte, Netzwerk-Scan und Inferenz-Diagnose</div></div></div>
+
+    <div class="sectionHeading">Geräte</div>
+    <div class="toolbar">
+      <button class="btn primary small">＋ Gerät</button>
+      <button class="btn small">⬆ Import</button>
+      <button class="btn small">⬇ Export</button>
+    </div>
+
+    <div class="sectionHeading">Inferenz-Erreichbarkeit <span class="tag n">NEU</span></div>
+    <div class="summary">
+      <span class="kpi ok"><b>${count("ok")}</b>erreichbar</span>
+      <span class="kpi warn"><b>${count("warn")}</b>Key / metrics</span>
+      <span class="kpi bad"><b>${count("bad")}</b>blockiert</span>
+      <span class="spacer"></span>
+      <span class="stamp">${esc(stamp)}</span>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary small" data-act="run" ${state.running ? "disabled" : ""}>⟳ Jetzt prüfen</button>
+      <button class="btn small" data-act="report" ${done.length ? "" : "disabled"}>📋 Bericht kopieren</button>
+      <span class="spacer"></span>
+      <span class="mono" style="font-size:11px">Auto beim Öffnen</span>
+      <div class="toggle ${state.auto ? "on" : ""}" data-act="auto"><i></i></div>
+    </div>
+    ${state.running ? '<div class="progress"><i style="width:' + Math.round(state.pct * 100) + '%"></i></div>' : ""}
+    <div class="pageSub">${state.running
+      ? '<span class="spin"></span> verbindet jeden Watch-Eintrag von diesem PC …'
+      : done.length
+        ? "Zeile antippen → Einzelheiten, Laufzeiten und Vorschlag."
+        : "Prüft jeden Watch-Eintrag von diesem PC aus: Port, HTTP, API-Key, /metrics."}</div>
+    <div class="panel" style="margin-top:10px">${rows}</div>
+    <div class="pageSub" style="margin-top:8px">Der Check ersetzt nichts an der Geräteansicht — er liefert nur die
+      Information für den roten Blitz im Status-Pill.</div>
+
+    <div class="sectionHeading">Netzwerk-Scan</div>
+    <div class="panel">
+      <div class="togRow"><div class="mono" style="font-size:12px">192.168.2.0/24 · WLAN</div>
+        <span class="spacer"></span><div class="toggle on"><i></i></div></div>
+    </div>
+    <div class="toolbar" style="margin-top:10px"><button class="btn primary small">▶ Scan starten</button></div>`;
+}
+
+/* ══════════════════ Screen: Geräte ══════════════════════════════════════ */
+function renderDevices() {
+  const rows = devices.map((d, i) => (i ? '<div class="sep"></div>' : "")
+    + '<div class="row64"><div class="rowInfo"><div class="rowTitle">' + esc(d.name) + "</div>"
+    + '<span class="mono">' + esc(d.ip + " · " + (d.watch[0] ? d.watch[0].key : "—")) + "</span></div>"
+    + '<div class="tiles">' + pill(d)
+    + '<button class="tileBtn">🖥️</button><button class="tileBtn">📊</button></div></div>').join("");
+
+  document.getElementById("s-devices").innerHTML = `
+    <div class="toprow"><div><div class="pageTitle">Geräte</div>
+      <div class="pageSub">5 Geräte · 4 online</div></div></div>
+    <div class="toolbar">
+      <button class="iconBtn">☰</button><button class="iconBtn">⟳</button>
+      <span class="spacer"></span><button class="btn primary small">Alle starten</button>
+    </div>
+    <div class="panel">${rows}</div>
+    <div class="pageSub" style="margin-top:10px">Rot durchgestrichener Blitz: Der Host Service meldet die API offen,
+      <b>dieser</b> PC kommt aber nicht hin. Der Zustand kommt aus dem letzten Check in „Verwalten“ —
+      der Pill pollt selbst nichts.</div>`;
+
+  const bad = devices.filter(d => { const v = verdictOf(d); return v && v.cls === "bad"; }).length;
+  const nb = document.getElementById("navBadge");
+  nb.style.display = bad ? "inline" : "none";
+  nb.textContent = bad;
+}
+
+/* ══════════════════ Detail-Blatt ════════════════════════════════════════ */
+function stepRow(name, det, ico, ms) {
+  const mark = { ok: "✓", bad: "✕", warn: "!", skip: "–" }[ico];
+  return '<div class="step"><span class="stepIco ' + ico + '">' + mark + "</span>"
+    + '<span class="stepBody"><span class="stepName">' + esc(name) + "</span>"
+    + '<div class="stepDet">' + det + "</div></span>"
+    + '<span class="stepMs">' + (ms == null ? "" : ms + " ms") + "</span></div>";
+}
+function openSheet(d) {
+  const c = state.checks[d.id];
+  const v = verdictOf(d);
+  let steps = "", fix = "", vs = "";
+
+  if (!c) {
+    steps = stepRow("noch nicht geprüft", "„Jetzt prüfen“ startet die fünf Stufen.", "skip", null);
+    fix = "<b>Noch kein Ergebnis.</b> Der Pill zeigt für dieses Gerät nur die Host-Sicht.";
+  } else if (c.skipped) {
+    steps = stepRow("Gerät offline", "Ohne Antwort des Host Service ist ein Test von außen sinnlos.", "skip", null);
+    fix = "<b>Übersprungen.</b> Das Gerät ist nicht online — zuerst aufwecken, dann prüfen.";
+  } else {
+    vs = '<div class="vs">'
+      + '<div class="vsCell"><div class="k">Host Service · Loopback</div>'
+      + (d.host.open ? '<div class="v g">Port offen</div>' : '<div class="v a">Port zu</div>')
+      + '<div class="stepDet">' + esc(d.host.kind || "—") + (d.host.models ? " · " + esc(d.host.models) : "") + "</div></div>"
+      + '<div class="vsCell"><div class="k">Dieser PC · LAN</div>'
+      + ((c.tcp === "timeout" || c.tcp === "fail")
+        ? '<div class="v r">blockiert</div>'
+        : '<div class="v g">' + esc(c.http || "—") + "</div>")
+      + '<div class="stepDet">' + esc(d.ip) + ":" + esc(String(c.port)) + "</div></div></div>";
+
+    steps = stepRow("Host", esc(d.ip) + " aufgelöst", "ok", c.ms.dns);
+    const target = "TCP  " + d.ip + ":" + c.port;
+    if (c.tcp === "timeout") steps += stepRow(target, "connect() brauchte mehr als 2 s — keine Antwort", "bad", c.ms.tcp);
+    else if (c.tcp === "fail") steps += stepRow(target, "Verbindung abgelehnt (RST) — es lauscht nichts auf dem Port", "bad", c.ms.tcp);
+    else steps += stepRow(target, "Verbindung aufgebaut", "ok", c.ms.tcp);
+
+    steps += (c.http === "-")
+      ? stepRow("HTTP  /v1/models", "nicht geprüft — die TCP-Stufe war schon fehlgeschlagen", "skip", null)
+      : stepRow("HTTP  /v1/models", "Status <b>" + esc(c.http) + "</b> · " + esc(c.kind || "Server unbekannt"),
+          c.http === "200" ? "ok" : "bad", c.ms.http);
+
+    if (c.key === "ok") steps += stepRow("API-Key", "Key " + esc(d.watch[0].mask || "(keiner nötig)") + " akzeptiert", "ok", c.ms.key);
+    else if (c.key === "bad") steps += stepRow("API-Key", "401 — der gespeicherte Key (" + esc(d.watch[0].mask) + ") wird abgelehnt", "bad", null);
+    else if (c.key === "missing") steps += stepRow("API-Key", "401 — Server verlangt einen Key, am Gerät ist keiner hinterlegt", "bad", null);
+    else steps += stepRow("API-Key", "nicht geprüft", "skip", null);
+
+    if (c.metrics === "ok") steps += stepRow("Aktivität  /metrics", "lesbar — Aktivitätsmessung möglich", "ok", c.ms.metrics);
+    else if (c.metrics === "warn") steps += stepRow("Aktivität  /metrics", "antwortet nicht / zu langsam — Blitz bleibt durchgestrichen", "warn", c.ms.metrics);
+    else steps += stepRow("Aktivität  /metrics", "nicht geprüft (vorherige Stufe fehlgeschlagen)", "skip", null);
+
+    if (c.tcp === "timeout") fix = "<b>Wahrscheinliche Ursache:</b> die Firewall des Ziel-PC blockiert Port " + c.port
+      + " für fremde Rechner, <b>oder</b> der Server lauscht nur auf <code>127.0.0.1</code> — dann meldet der Host "
+      + "Service „Port offen“, und kein Client kommt je durch.<br><b>Nachprüfen:</b> "
+      + "<code>Test-NetConnection " + esc(d.ip) + " -Port " + c.port + "</code> und auf dem Ziel "
+      + "<code>netstat -ano | findstr " + c.port + "</code> (0.0.0.0 oder 127.0.0.1). Bei llama-server "
+      + "<code>--host 0.0.0.0</code>, bei ollama <code>OLLAMA_HOST=0.0.0.0</code>.";
+    else if (c.http === "401") fix = (c.key === "missing")
+      ? "<b>Der Server verlangt einen API-Key</b> (llama-server <code>--api-key</code>, Strata <code>API_KEY</code>), "
+        + "am Gerät ist keiner hinterlegt. Im Geräte-Dialog unter <i>API-Key (Dashboard)</i> eintragen — seit "
+        + "Protokoll v10 benutzt ihn auch der Host Service für seine Loopback-Probes."
+      : "<b>401 trotz gesetztem Key</b> — der gespeicherte Key passt nicht (Server mit anderem Key neu gestartet?). "
+        + "Key neu setzen; Werte über 128 Zeichen oder mit Steuerzeichen verwirft der Host Service still.";
+    else if (c.metrics !== "ok") fix = "<b>Die API antwortet, <code>/metrics</code> aber nicht</b> — deshalb ist die "
+      + "Aktivität nicht messbar (heute der amber durchgestrichene Blitz). Host Service auf v11 aktualisieren: der "
+      + "wartet nun 2 s auf <code>/metrics</code>.";
+    else fix = "<b>Alles in Ordnung:</b> Port offen, OpenAI-Vertrag beantwortet, Key akzeptiert, "
+      + "<code>/metrics</code> lesbar. Von diesem PC aus ist der Inferenz-Server direkt nutzbar — "
+      + esc(d.host.models || "ohne Modellangabe") + ".";
+  }
+
+  document.getElementById("sheet").innerHTML = "<h4>" + esc(d.name)
+    + (v ? ' <span class="res ' + v.cls + '" style="vertical-align:3px">' + esc(v.label) + "</span>" : "") + "</h4>"
+    + '<div class="shSub">' + esc(d.ip) + " · " + esc(d.watch.map(w => w.key).join(", ") || "kein Watch-Eintrag") + "</div>"
+    + vs + steps + '<div class="fix">' + fix + "</div>"
+    + '<div class="toolbar" style="margin-top:14px">'
+    + '<button class="btn primary small" data-act="rerun" data-id="' + d.id + '"' + (state.running ? " disabled" : "") + ">⟳ Noch einmal</button>"
+    + '<button class="btn small" data-act="close">Schließen</button></div>';
+  document.getElementById("sheet").classList.add("show");
+  document.getElementById("ov").classList.add("show");
+}
+function closeSheet() {
+  document.getElementById("sheet").classList.remove("show");
+  document.getElementById("ov").classList.remove("show");
+}
+
+/* ══════════════════ Check ausführen (simuliert) ═════════════════════════ */
+function runCheck(only) {
+  const list = devices.filter(d => d.status === "online" && d.watch.length && (!only || d.id === only));
+  devices.filter(d => d.status !== "online" && (!only || d.id === only))
+    .forEach(d => { state.checks[d.id] = { skipped: true }; });
+  state.running = true; state.pct = 0;
+  let i = 0;
+  (function tick() {
+    if (i >= list.length) {
+      state.running = false; state.runningFor = null;
+      state.stamp = new Date().toLocaleTimeString("de-DE");
+      draw();
+      return;
+    }
+    const d = list[i++];
+    state.runningFor = d.id;
+    state.pct = i / list.length;
+    draw();
+    setTimeout(function () {
+      state.checks[d.id] = {
+        port: d.watch[0].port, tcp: d.expect.tcp, http: d.expect.http, key: d.expect.key,
+        metrics: d.expect.metrics, ms: d.expect.ms, kind: d.host.kind,
+      };
+      state.runningFor = null;
+      tick();
+    }, 380 + Math.random() * 420);
+  })();
+}
+
+function reportText() {
+  const lines = ["Inferenz-Erreichbarkeit — geprüft von diesem PC",
+    "----------------------------------------------------",
+    "Gerät            Ziel                  Ergebnis"];
+  devices.forEach(function (d) {
+    const v = verdictOf(d);
+    lines.push((d.name.padEnd(16) + (d.ip + ":" + (d.watch[0] ? d.watch[0].port : "-")).padEnd(22)
+      + (v ? v.label : "offen")).replace(/\s+$/, ""));
+  });
+  return lines.join("\n");
+}
+
+/* ══════════════════ Events ══════════════════════════════════════════════ */
+document.addEventListener("click", function (ev) {
+  const nav = ev.target.closest("[data-nav]");
+  if (nav) {
+    document.querySelectorAll(".nav").forEach(n => n.classList.toggle("active", n === nav));
+    document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+    document.getElementById("s-" + nav.dataset.nav).classList.add("active");
+    return;
+  }
+  const el = ev.target.closest("[data-act]");
+  if (!el) return;
+  const a = el.dataset.act;
+  if (a === "run") runCheck();
+  else if (a === "rerun") { closeSheet(); runCheck(el.dataset.id); }
+  else if (a === "auto") state.auto = !state.auto;
+  else if (a === "detail") openSheet(devices.find(d => d.id === el.dataset.id));
+  else if (a === "close") closeSheet();
+  else if (a === "report") {
+    const txt = reportText();
+    if (navigator.clipboard) navigator.clipboard.writeText(txt);
+    alert(txt + "\n\nIn der echten App: Eintrag im Protokoll (logs_view.py) — API-Keys werden maskiert.");
+  }
+  draw();
+});
+document.getElementById("ov").addEventListener("click", closeSheet);
+
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.getElementById("btnDark").classList.toggle("on", t === "dark");
+  document.getElementById("btnLight").classList.toggle("on", t === "light");
+}
+
+/* ══════════════════ Seitliche Erklärblöcke ══════════════════════════════ */
+document.getElementById("stepsDoc").innerHTML = STEP_DOC.map(function (s, i) {
+  return (i ? '<div class="sep"></div>' : "")
+    + '<div class="row64" style="align-items:flex-start"><span class="stepIco skip" style="margin-top:4px">' + (i + 1) + "</span>"
+    + '<div class="rowInfo"><div class="rowTitle" style="font-size:13px">' + esc(s[0]) + " — " + esc(s[1]) + "</div>"
+    + '<span class="mono wrap">' + esc(s[2]) + "</span></div></div>";
+}).join("");
+
+document.getElementById("legend").innerHTML = [
+  ["on", "Job läuft gerade — Host-Sicht, wie heute"],
+  ["idle", "API erreichbar, idle — wie heute"],
+  ["warn", "Port offen, Aktivität nicht messbar — wie heute"],
+  ["blocked", "NEU: Host meldet offen, dieser PC kommt nicht durch"],
+].map(function (s) { return "<div>" + boltHtml(s[0]) + "<span>" + esc(s[1]) + "</span></div>"; }).join("")
+  + '<div><span class="pillText" style="color:var(--text-faint)">⊘</span><span>kein Blitz: kein Watch-Eintrag, '
+  + "Host offline oder Host &lt; v9</span></div>";
+
+function draw() { renderManage(); renderDevices(); }
+draw();
+
+</script>
+</body>
+</html>

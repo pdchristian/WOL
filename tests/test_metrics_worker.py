@@ -139,6 +139,146 @@ class TestInferenceSweepWorker:
         assert seen["api_key"] == ""
 
 
+class TestInferenceCheckWorker:
+    """Client-side reachability sweep (manage screen "Inference-Check")."""
+
+    @pytest.fixture(autouse=True)
+    def _no_host_service(self, monkeypatch):
+        """By default the target-side facts lookup dials nothing out.
+
+        The facts are what the "not started" / "not reachable" split is built
+        from, so one test below pins exactly what reaches ``probe_device``; the
+        others only need the call to be cheap instead of burning 4 s on a real
+        Host Service.
+        """
+        monkeypatch.setattr("wol_app.metrics_worker.get_metrics",
+                            lambda *args, **kwargs: (False, None))
+
+    @staticmethod
+    def _target(device_id="d1", **extra):
+        base = {"id": device_id, "ip": "192.168.2.62", "ports": [8080],
+                "api_key": "secret-key-1", "sig": "8080",
+                "username": "u", "password": "p",
+                "watch": ["llama-server.exe:8080"]}
+        base.update(extra)
+        return base
+
+    def test_empty_target_list_emits_empty_result(self):
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        worker = InferenceCheckWorker([])
+        results = []
+        worker.finished.connect(results.append)
+        worker.run()
+        assert results == [[]]
+
+    def test_result_carries_the_signature_it_was_measured_for(self, monkeypatch):
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        def fake_probe_device(device, ports, **_kw):
+            return {"verdict": "blocked", "ip": device["ip"],
+                    "ports": {str(p): {"verdict": "blocked"} for p in ports}}
+
+        monkeypatch.setattr("wol_app.inference_probe.probe_device",
+                            fake_probe_device)
+        worker = InferenceCheckWorker([self._target(),
+                                       self._target("d2", ip="192.168.2.10")])
+        results, ready = [], []
+        worker.finished.connect(results.append)
+        worker.device_ready.connect(lambda did, res: ready.append((did, res["sig"])))
+        worker.run()
+        assert [(did, res["verdict"], res["sig"]) for did, res in results[0]] == [
+            ("d1", "blocked", "8080"), ("d2", "blocked", "8080")]
+        # Rows repaint one by one — the reachable ones while the blocked
+        # ones are still burning their connect timeouts.
+        assert ready == [("d1", "8080"), ("d2", "8080")]
+
+    def test_probing_uses_the_endpoint_the_key_and_the_hosts_own_facts(
+            self, monkeypatch):
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        seen = []
+
+        def fake_get_metrics(ip, username, password, timeout=0, watch=None,
+                             api_key=""):
+            assert (ip, username, password) == ("192.168.2.62", "u", "p")
+            return True, {"protocol": 11, "processes": {
+                "llama-server.exe:8080": {"api_port": 8080,
+                                          "api_port_open": True,
+                                          "running": True}}}
+
+        def fake_probe_device(device, ports, host_facts=None, **_kw):
+            seen.append((dict(device), list(ports), host_facts))
+            return {"verdict": "ok", "ports": {}}
+
+        monkeypatch.setattr("wol_app.metrics_worker.get_metrics",
+                            fake_get_metrics)
+        monkeypatch.setattr("wol_app.inference_probe.probe_device",
+                            fake_probe_device)
+        worker = InferenceCheckWorker([self._target(api_key="")])
+        worker.run()
+        assert seen[0][0] == {"id": "d1", "ip": "192.168.2.62",
+                              "ports": [8080], "api_key": "", "sig": "8080",
+                              "username": "u", "password": "p",
+                              "watch": ["llama-server.exe:8080"]}
+        assert seen[0][1] == [8080]
+        # The Host Service answer is handed over as per-port facts — the one
+        # input that turns a failed connect into "not started" or "blocked".
+        assert seen[0][2] == {"ok": True, "ports": {
+            "8080": {"running": True, "api_port_open": True}}}
+
+    def test_a_silent_target_leaves_the_probe_on_its_own(self, monkeypatch):
+        """No Host Service answer must not crash or invent facts."""
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        seen = []
+
+        def fake_probe_device(device, ports, host_facts=None, **_kw):
+            seen.append(host_facts)
+            return {"verdict": "host_unknown", "ports": {}}
+
+        monkeypatch.setattr("wol_app.inference_probe.probe_device",
+                            fake_probe_device)
+        worker = InferenceCheckWorker([self._target()])
+        worker.run()
+        assert seen == [{"ok": False, "ports": {}}]
+
+    def test_cancel_silences_the_final_result(self, monkeypatch):
+        """A check that is cancelled mid-flight never reports into the view."""
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        def fake_probe_device(device, ports, **_kw):
+            if device["id"] == "d1":
+                worker.cancel()
+            return {"verdict": "ok", "ports": {}}
+
+        monkeypatch.setattr("wol_app.inference_probe.probe_device",
+                            fake_probe_device)
+        targets = [self._target(f"d{i}") for i in range(1, 4)]
+        worker = InferenceCheckWorker(targets)
+        results = []
+        worker.finished.connect(results.append)
+        worker.run()
+        assert results == []
+        assert worker.cancelled is True
+
+    def test_crashing_probe_becomes_an_empty_result_not_a_dead_worker(self,
+                                                                      monkeypatch):
+        from wol_app.metrics_worker import InferenceCheckWorker
+
+        def fake_probe_device(device, ports, **_kw):
+            raise RuntimeError("socket layer blew up")
+
+        monkeypatch.setattr("wol_app.inference_probe.probe_device",
+                            fake_probe_device)
+        worker = InferenceCheckWorker([self._target()])
+        results = []
+        worker.finished.connect(results.append)
+        worker.run()
+        assert results[0][0][0] == "d1"
+        assert results[0][0][1]["verdict"] == ""
+
+
 class TestMetricsWorker:
     def test_api_key_reaches_the_client(self, monkeypatch):
         from wol_app.metrics_worker import MetricsWorker

@@ -7,7 +7,8 @@ de:{
  "devices.wake":"Aufwecken","devices.shutdown":"Herunterfahren","devices.wake_all":"Alle starten",
  "devices.refresh":"Aktualisieren","devices.viewList":"Zur Listenansicht wechseln","devices.viewGrid":"Zur Kachelansicht wechseln",
  "devices.search":"Suche nach Name, MAC, IP oder Benutzer…",
- "sort.name":"Name","sort.ip":"IP-Adresse","sort.mac":"MAC-Adresse","sort.status":"Status",
+ "devices.model_tip":"Modelle auf diesem Host: {models}",
+ "sort.name":"Name","sort.ip":"IP-Adresse","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unbekannt",
  "device.me":"(ich)","device.disabled":"Deaktiviert",
  "button.remote_fullscreen":"Remote Vollbild","button.remote_window":"Remote Fenster","button.dashboard":"Dashboard","button.ping":"Ping",
@@ -46,9 +47,11 @@ de:{
  "dev.name":"Gerätename:","dev.mac":"MAC-Adresse:","dev.ip":"IP-Adresse / Hostname:",
  "dev.user":"Benutzer:","dev.pass":"Passwort:","dev.method":"Herunterfahr-Methode:",
  "dev.watch":"Überwachte Prozesse (Dashboard):",
+ "dev.key":"API-Key (Dashboard):",
  "ph.name":"Gerätenamen eingeben","ph.mac":"z.B., AA:BB:CC:DD:EE:FF","ph.ip":"z.B., 192.168.1.100 oder ubuntu-mercury",
  "ph.user":"Benutzername (optional)","ph.pass":"Passwort (optional)","ph.watch":"z.B., llama-server.exe:8080 oder :8080",
  "ph.pass.keep":"Leer lassen = gespeichertes Passwort behalten",
+ "ph.key":"API-Key (optional)","ph.key.keep":"Leer lassen = gespeicherten Key behalten",
  "pass.share.title":"Passwort übernehmen?","pass.share.message":'Passwort auf die anderen {count} Gerät(e) mit Benutzer "{username}" übernehmen?',"pass.share.done":"Passwort übernommen.",
  "dev.added":"Gerät hinzugefügt.",
  "dev.method.host":"Host-Service (empfohlen)","dev.method.smb":"SMB (Windows-Freigabe)",
@@ -114,6 +117,7 @@ de:{
  "dash.inferenz":"⚡ Inferenz aktiv","dash.model":"🧠 {m}",
  "dash.model_tps":"Eingabe-Tokens {prompt} t/s – Ausgabe-Tokens {predicted} t/s",
  "dash.model_total":"Gesamt-Tokens {total}",
+ "dash.model_unloaded":" (entladen)",
  "m.cpu":"CPU-AUSLASTUNG","m.ram":"RAM-NUTZUNG","m.gpu":"GPU-AUSLASTUNG","m.vram":"VRAM-NUTZUNG",
  "d.cores":"{n} Kerne","d.gb":"{used} / {total} GB","d.uptime":"Uptime {v}","d.na":"k/A",
  "hostv":"Host Service v{v}",
@@ -139,7 +143,8 @@ en:{
  "devices.wake":"Wake","devices.shutdown":"Shut down","devices.wake_all":"Start all",
  "devices.refresh":"Refresh","devices.viewList":"Switch to list view","devices.viewGrid":"Switch to grid view",
  "devices.search":"Search by name, MAC, IP or user…",
- "sort.name":"Name","sort.ip":"IP address","sort.mac":"MAC address","sort.status":"Status",
+ "devices.model_tip":"Models on this host: {models}",
+ "sort.name":"Name","sort.ip":"IP address","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unknown",
  "device.me":"(me)","device.disabled":"Disabled",
  "button.remote_fullscreen":"Remote fullscreen","button.remote_window":"Remote window","button.dashboard":"Dashboard","button.ping":"Ping",
@@ -176,9 +181,11 @@ en:{
  "dev.name":"Device name:","dev.mac":"MAC address:","dev.ip":"IP address / hostname:",
  "dev.user":"Username:","dev.pass":"Password:","dev.method":"Shutdown method:",
  "dev.watch":"Watched processes (Dashboard):",
+ "dev.key":"API key (Dashboard):",
  "ph.name":"Enter device name","ph.mac":"e.g., AA:BB:CC:DD:EE:FF","ph.ip":"e.g., 192.168.1.100 or ubuntu-mercury",
  "ph.user":"Username (optional)","ph.pass":"Password (optional)","ph.watch":"e.g., llama-server.exe:8080 or :8080",
  "ph.pass.keep":"Leave empty = keep stored password",
+ "ph.key":"API key (optional)","ph.key.keep":"Leave empty = keep stored key",
  "pass.share.title":"Apply password?","pass.share.message":'Apply this password to the other {count} device(s) with user "{username}"?',"pass.share.done":"Password applied.",
  "dev.added":"Device added.",
  "dev.method.host":"Host service (recommended)","dev.method.smb":"SMB (Windows share)",
@@ -238,6 +245,7 @@ en:{
  "dash.inferenz":"⚡ Inference active","dash.model":"🧠 {m}",
  "dash.model_tps":"Input Tokens {prompt} t/s - Output Tokens {predicted} t/s",
  "dash.model_total":"Total Tokens {total}",
+ "dash.model_unloaded":" (unloaded)",
  "m.cpu":"CPU LOAD","m.ram":"RAM USAGE","m.gpu":"GPU LOAD","m.vram":"VRAM USAGE",
  "d.cores":"{n} cores","d.gb":"{used} / {total} GB","d.uptime":"Uptime {v}","d.na":"n/a",
  "hostv":"Host Service v{v}",
@@ -263,7 +271,8 @@ fr:{
  "devices.wake":"Réveiller","devices.shutdown":"Éteindre","devices.wake_all":"Tout démarrer",
  "devices.refresh":"Actualiser","devices.viewList":"Passer à la liste","devices.viewGrid":"Passer aux vignettes",
  "devices.search":"Rechercher nom, MAC, IP ou utilisateur…",
- "sort.name":"Nom","sort.ip":"Adresse IP","sort.mac":"Adresse MAC","sort.status":"Statut",
+ "devices.model_tip":"Modèles sur cet hôte : {models}",
+ "sort.name":"Nom","sort.ip":"Adresse IP","sort.status":"Statut",
  "status.online":"En ligne","status.offline":"Hors ligne","status.unknown":"Inconnu",
  "device.me":"(moi)","device.disabled":"Désactivé",
  "button.remote_fullscreen":"Plein écran","button.remote_window":"Fenêtre","button.dashboard":"Tableau de bord","button.ping":"Ping",
@@ -300,9 +309,11 @@ fr:{
  "dev.name":"Nom de l'appareil :","dev.mac":"Adresse MAC :","dev.ip":"Adresse IP / nom d'hôte :",
  "dev.user":"Utilisateur :","dev.pass":"Mot de passe :","dev.method":"Méthode d'extinction :",
  "dev.watch":"Processus surveillés (Tableau de bord) :",
+ "dev.key":"Clé API (Tableau de bord) :",
  "ph.name":"Saisir le nom","ph.mac":"ex., AA:BB:CC:DD:EE:FF","ph.ip":"ex., 192.168.1.100 ou ubuntu-mercury",
  "ph.user":"Utilisateur (facultatif)","ph.pass":"Mot de passe (facultatif)","ph.watch":"ex., llama-server.exe:8080 ou :8080",
  "ph.pass.keep":"Vide = conserver le mot de passe enregistré",
+ "ph.key":"clé API (facultatif)","ph.key.keep":"Vide = conserver la clé enregistrée",
  "pass.share.title":"Appliquer le mot de passe ?","pass.share.message":'Appliquer ce mot de passe aux {count} autre(s) appareil(s) de l\'utilisateur "{username}" ?',"pass.share.done":"Mot de passe appliqué.",
  "dev.added":"Appareil ajouté.",
  "dev.method.host":"Service hôte (recommandé)","dev.method.smb":"SMB (partage Windows)",
@@ -362,6 +373,7 @@ fr:{
  "dash.inferenz":"⚡ Inférence active","dash.model":"🧠 {m}",
  "dash.model_tps":"Tokens d'entrée {prompt} t/s - Tokens de sortie {predicted} t/s",
  "dash.model_total":"Tokens totaux {total}",
+ "dash.model_unloaded":" (déchargé)",
  "m.cpu":"CHARGE CPU","m.ram":"UTILISATION RAM","m.gpu":"CHARGE GPU","m.vram":"UTILISATION VRAM",
  "d.cores":"{n} cœurs","d.gb":"{used} / {total} Go","d.uptime":"Uptime {v}","d.na":"n/d",
  "hostv":"Service hôte v{v}",
@@ -387,7 +399,8 @@ es:{
  "devices.wake":"Encender","devices.shutdown":"Apagar","devices.wake_all":"Iniciar todos",
  "devices.refresh":"Actualizar","devices.viewList":"Cambiar a lista","devices.viewGrid":"Cambiar a mosaico",
  "devices.search":"Buscar por nombre, MAC, IP o usuario…",
- "sort.name":"Nombre","sort.ip":"Dirección IP","sort.mac":"Dirección MAC","sort.status":"Estado",
+ "devices.model_tip":"Modelos en este host: {models}",
+ "sort.name":"Nombre","sort.ip":"Dirección IP","sort.status":"Estado",
  "status.online":"En línea","status.offline":"Fuera de línea","status.unknown":"Desconocido",
  "device.me":"(yo)","device.disabled":"Deshabilitado",
  "button.remote_fullscreen":"Remoto completo","button.remote_window":"Remoto en ventana","button.dashboard":"Panel","button.ping":"Ping",
@@ -424,9 +437,11 @@ es:{
  "dev.name":"Nombre del dispositivo:","dev.mac":"Dirección MAC:","dev.ip":"Dirección IP / nombre de host:",
  "dev.user":"Usuario:","dev.pass":"Contraseña:","dev.method":"Método de apagado:",
  "dev.watch":"Procesos supervisados (Panel):",
+ "dev.key":"Clave de API (Panel):",
  "ph.name":"Introduzca el nombre","ph.mac":"p. ej., AA:BB:CC:DD:EE:FF","ph.ip":"p. ej., 192.168.1.100 o ubuntu-mercury",
  "ph.user":"Usuario (opcional)","ph.pass":"Contraseña (opcional)","ph.watch":"p. ej., llama-server.exe:8080 o :8080",
  "ph.pass.keep":"Vacío = mantener la contraseña guardada",
+ "ph.key":"clave de API (opcional)","ph.key.keep":"Vacío = mantener la clave guardada",
  "pass.share.title":"¿Aplicar contraseña?","pass.share.message":'¿Aplicar esta contraseña a los otros {count} dispositivo(s) con el usuario "{username}"?',"pass.share.done":"Contraseña aplicada.",
  "dev.added":"Dispositivo añadido.",
  "dev.method.host":"Servicio host (recomendado)","dev.method.smb":"SMB (recurso compartido Windows)",
@@ -486,6 +501,7 @@ es:{
  "dash.inferenz":"⚡ Inferencia activa","dash.model":"🧠 {m}",
  "dash.model_tps":"Tokens de entrada {prompt} t/s - Tokens de salida {predicted} t/s",
  "dash.model_total":"Tokens totales {total}",
+ "dash.model_unloaded":" (descargado)",
  "m.cpu":"CARGA DE CPU","m.ram":"USO DE RAM","m.gpu":"CARGA DE GPU","m.vram":"USO DE VRAM",
  "d.cores":"{n} núcleos","d.gb":"{used} / {total} GB","d.uptime":"Tiempo activo {v}","d.na":"n/d",
  "hostv":"Servicio host v{v}",
@@ -549,7 +565,7 @@ function applyDevices(list) {
     const base = prev.get(d.id) || Object.assign({ id: d.id }, rtDefaults());
     return Object.assign(base, {
       name: d.name, mac: d.mac, ip: d.ip, username: d.username, enabled: d.enabled,
-      hasPassword: d.hasPassword, watch: d.watch || [], allow_batch: !!d.allow_batch,
+      hasPassword: d.hasPassword, hasApiKey: d.hasApiKey, watch: d.watch || [], allow_batch: !!d.allow_batch,
       batches: d.batches || [],
     });
   });
@@ -558,7 +574,7 @@ function setRt(id, patch) { const d = byId(id); if (d) Object.assign(d, patch); 
 /* Save ohne Passwortfeld: nativ bleibt das gespeicherte Passwort erhalten. */
 function saveDeviceNative(d, extra) {
   return Native.call("saveDevice", Object.assign({
-    id: d.id, name: d.name, mac: d.mac, ip: d.ip, username: d.username, password: "",
+    id: d.id, name: d.name, mac: d.mac, ip: d.ip, username: d.username, password: "", api_key: "",
     enabled: d.enabled, watch: d.watch, allow_batch: d.allow_batch, batches: d.batches,
   }, extra || {}));
 }
@@ -656,6 +672,85 @@ function refreshStatus() {
   Native.call("refreshStatus", {});
 }
 setInterval(() => { if (state.ui.screen === "devices") refreshStatus(); }, 30000);
+/* ── Modell-Zeile der Geräteübersicht (Kachel + Liste) ───────────────────────
+   Die Mono-Zeile unter dem Namen nennt das Modell, das auf dem Host gerade
+   geladen ist (Protokoll v4 "models" / v11 "modelStates"); ist kein Modell
+   bekannt (offline, keine Watch-Liste, kein Host Service), bleibt die Zeile
+   leer – die MAC-Adresse zeigt die Geräteübersicht nicht mehr, sie bleibt den
+   Ansichten Verwalten und Dashboard vorbehalten. Gemessen wird wie am Desktop
+   nur bei online gemeldeten Geräten mit Zugangsdaten + Watch-Liste. */
+const MODEL_MAX_CHARS = 30;
+function loadedModels(d) {
+  if (!d || d.status !== "online") return [];
+  const procs = (d.metrics && d.metrics.processes) || [];
+  const out = []; const seen = new Set();
+  for (const p of procs) {
+    if (!p || !(p.running || p.apiPortOpen)) continue;  /* Service aus → nichts geladen */
+    for (const e of modelEntries(p)) {
+      if (seen.has(e[0])) continue;
+      seen.add(e[0]); out.push(e);
+    }
+  }
+  out.sort((a, b) => (MODEL_RESIDENT.includes(a[1]) ? 0 : 1) -
+                     (MODEL_RESIDENT.includes(b[1]) ? 0 : 1));
+  return out;
+}
+function modelOffTag(state) {
+  return state && !MODEL_RESIDENT.includes(state) ? t("dash.model_unloaded").trim() : "";
+}
+/* Kompakt wie der Service-Chip im Dashboard: erstes Modell, "+N" für den Rest.
+   Lange Namen enden mit "…" – der Tooltip nennt alle vollständig. */
+function modelText(d) {
+  const entries = loadedModels(d);
+  if (!entries.length) return "";
+  const off = modelOffTag(entries[0][1]);
+  let label = entries[0][0] + (off ? " " + off : "");
+  if (entries.length > 1) label += ` +${entries.length - 1}`;
+  if (label.length > MODEL_MAX_CHARS) label = label.slice(0, MODEL_MAX_CHARS - 1) + "…";
+  return t("dash.model", { m: label });
+}
+function modelTip(d) {
+  const entries = loadedModels(d);
+  if (!entries.length) return "";
+  return t("devices.model_tip", { models: entries
+    .map(e => e[0] + (modelOffTag(e[1]) ? " " + modelOffTag(e[1]) : "")).join(", ") });
+}
+/* Kachel: zweite Mono-Zeile mit dem Modell (inkl. Tooltip), sonst leer. */
+function modelMono(d) {
+  const m = modelText(d);
+  return m ? `<span class="mono" title="${esc(modelTip(d))}">${esc(m)}</span>` : "";
+}
+/* Liste: "IP · 🧠 Modell" in einer Zeile. */
+function modelInfoText(d) {
+  return [d.ip, modelText(d)].filter(Boolean).join(" · ");
+}
+/* Sweep der Modell-Anzeige: ein metrics-Request pro messbarem Gerät. Wie der
+   Status-Refresh nur, solange die Geräteübersicht sichtbar ist; das letzte
+   Ergebnis pro Gerät gewinnt (modelSeq), und ein Rebuild bleibt aus, solange
+   im Suchfeld getippt wird (sonst wäre der Fokus weg). */
+let devModelPending = 0;
+function devicesSearchFocused() {
+  const ae = document.activeElement;
+  return !!(ae && ae.closest && ae.closest("#s-devices") &&
+            /^(INPUT|TEXTAREA)$/.test(ae.tagName || ""));
+}
+function refreshDeviceModels() {
+  const targets = state.devices.filter(d =>
+    d.status === "online" && d.enabled !== false &&
+    d.username && d.hasPassword && (d.watch || []).length);
+  devModelPending += targets.length;
+  targets.forEach(d => {
+    d.modelSeq = (d.modelSeq || 0) + 1;
+    const seq = d.modelSeq;
+    Native.call("metrics", { id: d.id }).then(res => {
+      if (d.modelSeq !== seq) return;              /* ältere Antwort verwerfen */
+      if (res.ok && res.data) d.metrics = res.data;
+      if (--devModelPending === 0 && state.ui.screen === "devices" &&
+          !devicesSearchFocused()) renderDevices();
+    });
+  });
+}
+setInterval(() => { if (state.ui.screen === "devices") refreshDeviceModels(); }, 20000);
 
 function pingDevice(d) {
   Native.call("ping", { id: d.id }).then(res => {
@@ -736,7 +831,7 @@ function openDeviceSheet(id, prefill) {
   const d = id ? byId(id) : null;
   state.ui.editing = d ? { ...d, watch: [...d.watch] } : {
     id: null, name: prefill?.name || "", mac: prefill?.mac || "", ip: prefill?.ip || "",
-    username: "", password: "", enabled: true, watch: [] };
+    username: "", password: "", enabled: true, watch: [], hasApiKey: false };
   const e = state.ui.editing;
   openSheet(`
     <div class="grab"></div><h2>${esc(t(d ? "dev.edit" : "dev.add"))}</h2>
@@ -754,6 +849,9 @@ function openDeviceSheet(id, prefill) {
     <div class="field"><label>${esc(t("dev.pass"))}</label>
       <input class="inp" id="i-pass" type="password" value=""
         placeholder="${esc(t(d && e.hasPassword ? "ph.pass.keep" : "ph.pass"))}" autocomplete="new-password"></div>
+    <div class="field"><label>${esc(t("dev.key"))}</label>
+      <input class="inp" id="i-key" type="password" value="" maxlength="128"
+        placeholder="${esc(t(d && e.hasApiKey ? "ph.key.keep" : "ph.key"))}" autocomplete="new-password"></div>
     <div class="field"><label>${esc(t("dev.watch"))}</label>
       <input class="inp" id="i-watch" value="${esc(e.watch.join(", "))}" placeholder="${esc(t("ph.watch"))}"></div>
     <div class="togRow" style="padding:6px 0 0"><div>${esc(t("dev.enabled"))}</div>
@@ -775,6 +873,7 @@ function saveDeviceFromSheet() {
   const payload = {
     id: e.id || "", name, mac: mac.toUpperCase(), ip,
     username: $("#i-user").value.trim(), password: $("#i-pass").value,
+    api_key: $("#i-key").value.trim(),
     enabled: e.enabled, watch: $("#i-watch").value.split(/[,;]/).map(s => s.trim()).filter(Boolean),
     allow_batch: e.allow_batch || false, batches: e.batches || [],
   };
@@ -1061,6 +1160,35 @@ function modelTps(p, name) {
   if (Number.isFinite(total) && total > 0) parts.push(t("dash.model_total", { total: fmtInt(total) }));
   return parts.length ? " · " + parts.join(" · ") : "";
 }
+/* Host v11: "modelStates" lists EVERY model the server knows, loaded or not.
+   Resident models first, unloaded last; without it the v4 "models" list is
+   used, so older hosts behave exactly as before. */
+const MODEL_RESIDENT = ["loaded", "sleeping"];
+function modelEntries(p) {
+  const st = p && p.modelStates;
+  const keys = st ? Object.keys(st) : [];
+  let pairs = keys.length
+    ? keys.map(k => [k, String(st[k] || "").toLowerCase()])
+    : ((p && p.models) || []).map(m => [m, ""]);
+  if (!pairs.length && p && p.model) pairs = [[String(p.model).trim(), ""]];
+  pairs.sort((a, b) => (MODEL_RESIDENT.includes(a[1]) ? 0 : 1) -
+                       (MODEL_RESIDENT.includes(b[1]) ? 0 : 1));
+  return pairs;
+}
+/* Model line of a service: first model, "+N" for the rest, and a dim tag for
+   a model the server lists without having it loaded (after unload). */
+function modelHtml(p) {
+  if (!p || !(p.apiPortOpen || p.running)) return "";
+  const entries = modelEntries(p);
+  if (!entries.length) return "";
+  const name = entries[0][0], state = entries[0][1];
+  const off = state && !MODEL_RESIDENT.includes(state);
+  const tag = off
+    ? `<span class="modelOff"> ${esc(t("dash.model_unloaded").trim())}</span>` : "";
+  const more = entries.length > 1 ? ` +${entries.length - 1}` : "";
+  return `<span class="mono wrap">${esc(t("dash.model", { m: name }))}` +
+         `${off ? "" : modelTps(p, name)}${more}${tag}</span>`;
+}
 
 /* ══════════════════════════ Batches (Dashboard, am Gerät persistiert) ════ */
 /* Grip-Glyph (6 Punkte, 2×3) — Parität zum Desktop _grip_pixmap(). */
@@ -1223,7 +1351,6 @@ function sortDevices(devs) {
   const ipKey = ip => (ip || "").split(".").map(n => String(n.length).padStart(2,"0") + n).join(".");
   if (state.ui.sort === "name") devs.sort((a,b) => a.name.localeCompare(b.name));
   else if (state.ui.sort === "ip") devs.sort((a,b) => ipKey(a.ip).localeCompare(ipKey(b.ip)));
-  else if (state.ui.sort === "mac") devs.sort((a,b) => a.mac.localeCompare(b.mac));
   else devs.sort((a,b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
   return devs;
 }
@@ -1257,7 +1384,7 @@ function renderDevices() {
           <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
           <div class="name">${esc(d.name)}${nameSuffix(d)}</div>
           ${d.ip ? `<span class="mono">${esc(d.ip)}</span>` : ""}
-          <span class="mono">${esc(d.mac)}</span>
+          ${modelMono(d)}
           <div class="tiles">
             <button class="tileBtn" data-act="rdp-full" data-id="${d.id}" title="${esc(t("button.remote_fullscreen"))}" ${d.status!=="online"?"disabled":""}>🖥️</button>
             <button class="tileBtn" data-act="open-dash" data-id="${d.id}" title="${esc(t("button.dashboard"))}" ${d.status!=="online"?"disabled":""}>📊</button>
@@ -1271,7 +1398,7 @@ function renderDevices() {
         <div class="row64" data-press data-id="${d.id}">
           <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
           <div class="rowInfo"><div class="rowTitle ${d.enabled?"":"dis"}">${esc(d.name)}${nameSuffix(d)}</div>
-            <span class="mono">${esc([d.ip, d.mac].filter(Boolean).join(" · "))}</span></div>
+            <span class="mono">${esc(modelInfoText(d))}</span></div>
           <div class="tiles">
             <button class="tileBtn" data-act="rdp-full" data-id="${d.id}" ${d.status!=="online"?"disabled":""}>🖥️</button>
             <button class="tileBtn" data-act="open-dash" data-id="${d.id}" ${d.status!=="online"?"disabled":""}>📊</button>
@@ -1290,7 +1417,7 @@ function renderDevices() {
     </div>
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <select class="sel" data-act="sort" style="flex:0 0 auto">
-        ${["name","ip","mac","status"].map(s => `<option value="${s}" ${state.ui.sort===s?"selected":""}>${esc(t("sort."+s))}</option>`).join("")}
+        ${["name","ip","status"].map(s => `<option value="${s}" ${state.ui.sort===s?"selected":""}>${esc(t("sort."+s))}</option>`).join("")}
       </select>
       <div class="search" style="flex:1;margin-bottom:0">🔍<input placeholder="${esc(t("devices.search"))}" value="${esc(state.ui.search)}" data-act="search"></div>
     </div>
@@ -1543,7 +1670,7 @@ function renderDash(dir) {
           <div class="rowInfo"><div class="rowTitle" style="font-size:13px">${esc(svcName(s.w))}
             ${s.w.toLowerCase().includes("llama") && d.gpuHigh >= 2 ? `<span class="chip probe" style="margin-left:6px;font-size:9px" id="infBadge">${esc(t("dash.inferenz"))}</span>` : ""}</div>
             <span class="mono">${esc(svcLine(d, s.w))}</span>
-            ${s.p && s.p.models && s.p.models.length && (s.p.apiPortOpen || s.p.running) ? `<span class="mono wrap">${esc(t("dash.model", { m: s.p.models[0] }) + modelTps(s.p, s.p.models[0]))}${s.p.models.length > 1 ? ` +${s.p.models.length - 1}` : ""}</span>` : ""}
+            ${modelHtml(s.p)}
             ${s.p ? apiInfoHtml(s.p) : ""}
           </div>
         </div>`).join("")}</div>`
@@ -1635,7 +1762,7 @@ function go(screen) {
   document.querySelectorAll(".nav").forEach(n => n.classList.toggle("active", n.dataset.nav === screen));
   if (screen === "logs") renderLogs();
   if (screen === "dash") renderDash();
-  if (screen === "devices") renderDevices();
+  if (screen === "devices") { renderDevices(); refreshDeviceModels(); }
   if (screen === "manage") loadIfaces(); // Netzliste vor "Scan starten" aktuell halten
 }
 
@@ -1904,7 +2031,7 @@ Native.on("status", ev => {
 });
 Native.on("status-done", () => {
   state.devices.forEach(d => { if (d.checking) setRt(d.id, { checking: false, status: "offline" }); });
-  if (state.ui.screen === "devices") renderDevices();
+  if (state.ui.screen === "devices") { renderDevices(); refreshDeviceModels(); }
   else if (state.ui.screen === "dash") renderDashAuto(); /* nav skips offline */
 });
 Native.on("exported", ev => toast(t("exp.done", { name: ev.name, count: ev.count })));
@@ -1926,7 +2053,7 @@ function applySnapshot(s) {
   Object.assign(state.settings, s.settings || {});
   state.lang = state.settings.language || systemLang();
   /* Persistierte Listensortierung übernehmen (Shared Pref → auch für die Watch). */
-  if (["name", "ip", "mac", "status"].includes(state.settings.deviceSort)) {
+  if (["name", "ip", "status"].includes(state.settings.deviceSort)) {
     state.ui.sort = state.settings.deviceSort;
   }
 }

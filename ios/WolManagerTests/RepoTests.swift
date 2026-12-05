@@ -4,11 +4,17 @@ import XCTest
 /// In-Memory-Fake für Tests (kein Keychain nötig).
 final class MemorySecureStore: SecureStore {
     private var store: [String: String] = [:]
+    private var keyStore: [String: String] = [:]
     override func getPassword(deviceId: String) -> String { store[deviceId] ?? "" }
     override func setPassword(deviceId: String, password: String) {
         if password.isEmpty { store.removeValue(forKey: deviceId) } else { store[deviceId] = password }
     }
     override func removePassword(deviceId: String) { store.removeValue(forKey: deviceId) }
+    override func getApiKey(deviceId: String) -> String { keyStore[deviceId] ?? "" }
+    override func setApiKey(deviceId: String, apiKey: String) {
+        if apiKey.isEmpty { keyStore.removeValue(forKey: deviceId) } else { keyStore[deviceId] = apiKey }
+    }
+    override func removeApiKey(deviceId: String) { keyStore.removeValue(forKey: deviceId) }
 }
 
 final class RepoTests: XCTestCase {
@@ -75,8 +81,36 @@ final class RepoTests: XCTestCase {
         XCTAssertEqual(r2.getPassword(id: "old1"), "klar123") // Keychain: migriert
     }
 
+    func testSaveDeviceMovesApiKeyToSecureStore() throws {
+        let saved = repo.saveDevice(Device(id: "d1", name: "PC", mac: "AA:BB:CC:DD:EE:FF",
+                                           watchProcesses: ["llama-server.exe:8080"], apiKey: "sk-geheim"))
+        XCTAssertEqual(saved.apiKey, "")
+        XCTAssertEqual(repo.getApiKey(id: "d1"), "sk-geheim")
+
+        // devices.json auf Platte enthält keinen Klartext-Key
+        let text = try String(contentsOf: dir.appendingPathComponent("devices.json"), encoding: .utf8)
+        XCTAssertFalse(text.contains("sk-geheim"))
+
+        repo.reload()
+        XCTAssertEqual(repo.device("d1")?.apiKey, "")
+        XCTAssertEqual(repo.getApiKey(id: "d1"), "sk-geheim")
+    }
+
+    func testMigratePlaintextApiKeysOnLoad() throws {
+        // devices.json mit Klartext-API-Key (Export von Android/Windows vor der Verschlüsselung)
+        let plain = """
+        [{"id":"old2","name":"ALT","mac":"AA:BB:CC:DD:EE:FF","ip":"",\
+        "username":"u","api_key":"klar456","enabled":true}]
+        """
+        try plain.write(to: dir.appendingPathComponent("devices.json"), atomically: true, encoding: .utf8)
+
+        let r2 = Repo(baseDir: dir, secure: secure)
+        XCTAssertEqual(r2.device("old2")?.apiKey, "") // Arbeitsspeicher: geleert
+        XCTAssertEqual(r2.getApiKey(id: "old2"), "klar456") // Keychain: migriert
+    }
+
     func testDeleteDeviceRemovesSchedulesAndPassword() {
-        repo.saveDevice(Device(id: "d1", name: "PC", mac: "AA:BB:CC:DD:EE:FF", password: "pw"))
+        repo.saveDevice(Device(id: "d1", name: "PC", mac: "AA:BB:CC:DD:EE:FF", password: "pw", apiKey: "kk"))
         repo.saveSchedule(ScheduleDef(id: "s1", deviceId: "d1", hour: 7, minute: 0))
         repo.saveSchedule(ScheduleDef(id: "s2", deviceId: "other", hour: 8, minute: 0))
 
@@ -84,6 +118,7 @@ final class RepoTests: XCTestCase {
         XCTAssertNil(repo.device("d1"))
         XCTAssertEqual(repo.snapshot.schedules.map(\.id), ["s2"])
         XCTAssertEqual(repo.getPassword(id: "d1"), "")
+        XCTAssertEqual(repo.getApiKey(id: "d1"), "")
     }
 
     // ── Zeitpläne ───────────────────────────────────────────────────────────

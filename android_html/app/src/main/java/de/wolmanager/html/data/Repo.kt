@@ -10,8 +10,8 @@ import java.util.UUID
 
 /**
  * JSON-Repository (devices/schedules/logs/settings) unter [baseDir].
- * devices.json bleibt ein JSON-ARRAY (Desktop-Kompatibilität). Passwörter werden
- * vor dem Schreiben geleert und an [secure] delegiert.
+ * devices.json bleibt ein JSON-ARRAY (Desktop-Kompatibilität). Passwörter und
+ * API-Keys werden vor dem Schreiben geleert und an [secure] delegiert.
  */
 class Repo(
     private val baseDir: File,
@@ -43,21 +43,28 @@ class Repo(
     private fun load(): Snapshot {
         baseDir.mkdirs()
         val devices = (read(devicesFile) { json.decodeFromString<List<Device>>(it) } ?: emptyList())
-            .map { migratePasswords(it) }
+            .map { migrateSecrets(it) }
         val schedules = read(schedulesFile) { json.decodeFromString<List<ScheduleDef>>(it) } ?: emptyList()
         val logs = read(logsFile) { json.decodeFromString<List<LogEntry>>(it) } ?: emptyList()
         val settings = read(settingsFile) { json.decodeFromString<AppSettings>(it) } ?: AppSettings()
         return Snapshot(devices, schedules, logs, settings)
     }
 
-    /** Einmalige Migration: Klartext-Passwort aus devices.json in den SecureStore ziehen. */
-    private fun migratePasswords(d: Device): Device {
+    /**
+     * Einmalige Migration: Klartext-Passwort und Klartext-API-Key aus devices.json
+     * in den SecureStore ziehen (beide Felder bleiben dort, nie in der JSON-Datei).
+     */
+    private fun migrateSecrets(d: Device): Device {
+        var out = d
         if (d.password.isNotEmpty() && secure != null) {
-            val existing = secure.getPassword(d.id)
-            if (existing.isEmpty()) secure.setPassword(d.id, d.password)
-            return d.copy(password = "")
+            if (secure.getPassword(d.id).isEmpty()) secure.setPassword(d.id, d.password)
+            out = out.copy(password = "")
         }
-        return d
+        if (d.apiKey.isNotEmpty() && secure != null) {
+            if (secure.getApiKey(d.id).isEmpty()) secure.setApiKey(d.id, d.apiKey)
+            out = out.copy(apiKey = "")
+        }
+        return out
     }
 
     private inline fun <T> read(file: File, block: (String) -> T): T? = try {
@@ -88,9 +95,11 @@ class Repo(
 
     fun saveDevice(device: Device) {
         val pw = device.password
+        val apiKey = device.apiKey
         val id = device.id.ifEmpty { UUID.randomUUID().toString() }
-        val stored = device.copy(id = id, password = "")
+        val stored = device.copy(id = id, password = "", apiKey = "")
         secure?.setPassword(id, pw)
+        secure?.setApiKey(id, apiKey)
         val cur = _snapshot.value.devices.toMutableList()
         val idx = cur.indexOfFirst { it.id == id }
         if (idx >= 0) cur[idx] = stored else cur.add(stored)
@@ -101,6 +110,7 @@ class Repo(
     fun deleteDevice(id: String) {
         val cur = _snapshot.value.devices.filter { it.id != id }
         secure?.removePassword(id)
+        secure?.removeApiKey(id)
         persistDevices(cur)
         // Zugehörige Zeitpläne mit entfernen
         val sched = _snapshot.value.schedules.filter { it.deviceId != id }
@@ -109,6 +119,8 @@ class Repo(
     }
 
     fun getPassword(id: String): String = secure?.getPassword(id) ?: ""
+
+    fun getApiKey(id: String): String = secure?.getApiKey(id) ?: ""
 
     fun deviceName(id: String): String? =
         _snapshot.value.devices.firstOrNull { it.id == id }?.name
