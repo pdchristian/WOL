@@ -317,7 +317,8 @@ def run_privileged_action(action: str, texts: dict, on_result,
     Follows the ScanWorker pattern (QObject moved to a QThread). *holder*
     is a caller-owned dict keeping strong references to thread and worker
     alive while running (Qt would otherwise garbage-collect them mid-run);
-    entries are removed again once the thread has finished.
+    entries are removed again once the thread has finished, and
+    :func:`wol_app.app_core.retire_thread` takes over from there.
 
     The references must survive until ``QThread.finished``: ``quit()`` only
     posts an exit request, so the thread is still running when the worker's
@@ -325,8 +326,15 @@ def run_privileged_action(action: str, texts: dict, on_result,
     reference go away mid-run (the result callback opens a modal message
     box, whose nested event loop is where the wrapper got collected), and Qt
     turns a QThread destroyed while running into ``qFatal`` + ``abort()``.
+
+    Neither object may be passed to ``deleteLater()`` either — the worker
+    lives in *thread*, so Qt would destroy it from the finishing thread,
+    deadlocking against the GUI thread that destroys the QThread (see the
+    note in app_core).
     """
     from PyQt6.QtCore import QThread
+
+    from wol_app.app_core import retire_thread
 
     thread = QThread()
     worker = make_worker_class()(action, texts)
@@ -340,10 +348,9 @@ def run_privileged_action(action: str, texts: dict, on_result,
     def _release() -> None:
         holder.pop("thread", None)
         holder.pop("worker", None)
+        retire_thread(thread, worker)
 
     worker.finished.connect(_finish)
-    thread.finished.connect(thread.deleteLater)
-    thread.finished.connect(worker.deleteLater)
     thread.finished.connect(_release)
     holder["thread"] = thread
     holder["worker"] = worker

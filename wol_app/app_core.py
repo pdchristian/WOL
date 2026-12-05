@@ -7,7 +7,7 @@ status-check worker that the views import, so every screen depends only on
 
 import os
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QObject, QTimer, pyqtSignal
 
 # Module-level registry to hold thread references until native threads truly finish.
 # Prevents premature GC of QThread wrapper objects while C-level I/O is blocked.
@@ -32,18 +32,123 @@ def _track_thread(thread: QObject) -> None:
     thread.finished.connect(_on_finished)
 
 
-def release_finished_thread(owner: object, attr: str, thread: QObject) -> bool:
+# ── QThread retirement ───────────────────────────────────────────────────────
+#
+# A QThread must never be destroyed while its OS thread is still alive, and
+# under CPython it must not be destroyed *by* that thread either. The usual
+# recipe
+#
+#     thread.finished.connect(thread.deleteLater)
+#     thread.finished.connect(worker.deleteLater)   # worker lives in *thread*
+#
+# breaks both rules. Qt delivers a deferred delete in the thread the object
+# belongs to, and ``QThreadPrivate::finish()`` flushes the finishing thread's
+# deferred-delete queue *while holding the QThread's own mutex*. Destroying a
+# sip wrapper there has to acquire the GIL, while a GUI thread destroying the
+# QThread blocks on that mutex with the GIL in hand — both sides then wait for
+# the other and the window freezes ("Not Responding", 0 % CPU, no traceback,
+# no crash dump). Qt runs that flush as soon as a nested event loop pumps
+# events, e.g. a modal message box or ``DoDragDrop`` during a drag & drop,
+# which is why the freeze looks random.
+#
+# So neither a QThread nor a QObject moved into one may be handed to
+# ``deleteLater()``. ``retire_thread()`` parks strong references instead, and a
+# timer drops them once the thread reports ``isFinished()`` — the C++ objects
+# are then destroyed on the GUI thread, where nothing is waiting for them.
+
+_retiring: list = []
+_retire_timer: QTimer | None = None
+RETIRE_POLL_MS = 100
+
+
+def retire_thread(thread: QObject, worker: QObject | None = None) -> None:
+    """Destroy *thread* (and the *worker* moved into it) once the thread ends.
+
+    Strong Python references are kept until then, so the wrapper can neither be
+    garbage-collected mid-run nor be collected by the finishing thread itself.
+    """
+    _retiring.append({"thread": thread, "worker": worker})
+    _start_retire_timer()
+
+
+def _start_retire_timer() -> None:
+    """Arm the shared polling timer (there is no event loop without one).
+
+    The timer belongs to whichever ``QApplication`` created it, so it is
+    recreated after an application was torn down — unit tests do that per
+    module, and PyQt then invalidates the old wrapper.
+    """
+    global _retire_timer
+    if QCoreApplication.instance() is None:
+        # No event loop to poll with (headless/unit tests): the references
+        # simply stay parked, ``release_retired_threads()`` frees them.
+        return
+    try:
+        _arm_retire_timer()
+    except RuntimeError:
+        _retire_timer = None
+        try:
+            _arm_retire_timer()
+        except RuntimeError:
+            pass
+
+
+def _arm_retire_timer() -> None:
+    global _retire_timer
+    if _retire_timer is None:
+        _retire_timer = QTimer()
+        _retire_timer.setInterval(RETIRE_POLL_MS)
+        _retire_timer.timeout.connect(release_retired_threads)
+    if not _retire_timer.isActive():
+        _retire_timer.start()
+
+
+def release_retired_threads() -> int:
+    """Drop parked references whose thread has finished; return the count."""
+    global _retire_timer
+    released = 0
+    for entry in list(_retiring):
+        thread = entry["thread"]
+        try:
+            finished = thread is None or thread.isFinished()
+        except RuntimeError:
+            finished = True     # its QApplication is gone — just let go
+        if not finished:
+            continue
+        _retiring.remove(entry)
+        # The moved object first, then the thread that owned its affinity.
+        entry["worker"] = None
+        entry["thread"] = None
+        released += 1
+    try:
+        if _retire_timer is not None and not _retiring:
+            _retire_timer.stop()
+    except RuntimeError:
+        _retire_timer = None
+    return released
+
+
+def pending_retirements() -> int:
+    """Threads parked by :func:`retire_thread` that have not been released yet."""
+    return len(_retiring)
+
+
+def release_finished_thread(owner: object, attr: str, thread: QObject,
+                            worker: QObject | None = None) -> bool:
     """Build the body of a ``QThread.finished`` handler that is safe when stale.
 
     ``QThread.finished`` is emitted from the worker thread and delivered to
     the GUI thread as a *queued* event, so the handler can run after the view
     has already started a newer thread. A handler that reads ``owner.attr``
-    at call time therefore calls ``deleteLater()`` on the **new** thread —
-    which is still running — and Qt answers a destroyed-while-running QThread
-    with ``qFatal("QThread: Destroyed while thread ... is still running")``
-    followed by ``abort()`` (Windows exception code 0xC0000409, i.e. a hard
-    crash with no Python traceback). *thread* is captured instead, and
-    ``owner.attr`` is only cleared while it still refers to that thread.
+    at call time therefore tears down the **new** thread — which is still
+    running — and Qt answers a destroyed-while-running QThread with
+    ``qFatal("QThread: Destroyed while thread ... is still running")`` followed
+    by ``abort()`` (Windows exception code 0xC0000409, i.e. a hard crash with
+    no Python traceback). *thread* is captured instead, and ``owner.attr`` is
+    only cleared while it still refers to that thread.
+
+    *thread* and *worker* are handed to :func:`retire_thread`, never to
+    ``deleteLater()`` (see the note above).
 
     Returns True when *thread* was the current one, so the caller can restore
     UI state (re-enable a button) for the newest run only.
@@ -51,7 +156,7 @@ def release_finished_thread(owner: object, attr: str, thread: QObject) -> bool:
     current = getattr(owner, attr, None) is thread
     if current:
         setattr(owner, attr, None)
-    thread.deleteLater()
+    retire_thread(thread, worker)
     return current
 
 

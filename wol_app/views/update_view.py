@@ -183,14 +183,14 @@ class UpdateView(QWidget):
         thread.started.connect(self._check_worker.run)
         self._check_worker.finished.connect(self._on_check_finished)
         self._check_worker.finished.connect(thread.quit)
-        self._check_worker.finished.connect(self._check_worker.deleteLater)
 
-        thread.finished.connect(lambda t=thread: self._check_thread_done(t))
+        thread.finished.connect(
+            lambda t=thread, w=self._check_worker: self._check_thread_done(t, w))
         thread.start()
 
-    def _check_thread_done(self, thread: QThread) -> None:
+    def _check_thread_done(self, thread: QThread, worker: QObject) -> None:
         """Release *thread*; a stale handler must not touch the current one."""
-        if release_finished_thread(self, "_check_thread", thread):
+        if release_finished_thread(self, "_check_thread", thread, worker):
             self._check_worker = None
             self.check_btn.setEnabled(True)
 

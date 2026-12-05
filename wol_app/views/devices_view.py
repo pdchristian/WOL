@@ -1237,12 +1237,13 @@ class DevicesView(QWidget):
         thread.started.connect(self._status_worker.run)
         self._status_worker.finished.connect(self._on_statuses_finished)
         self._status_worker.finished.connect(thread.quit)
-        self._status_worker.finished.connect(self._status_worker.deleteLater)
 
-        # Capture the thread: a queued finished handler must never touch a
-        # newer sweep (see app_core.release_finished_thread).
+        # Capture thread + worker: a queued finished handler must never touch a
+        # newer sweep, and neither object may be deleted while the thread is
+        # alive or by the thread itself (see app_core.retire_thread).
         thread.finished.connect(
-            lambda t=thread: release_finished_thread(self, "_status_thread", t))
+            lambda t=thread, w=self._status_worker: release_finished_thread(
+                self, "_status_thread", t, w))
         thread.start()
 
     def _on_statuses_finished(self, results: list) -> None:
@@ -1303,10 +1304,10 @@ class DevicesView(QWidget):
         thread.started.connect(self._os_worker.run)
         self._os_worker.finished.connect(self._on_platforms_finished)
         self._os_worker.finished.connect(thread.quit)
-        self._os_worker.finished.connect(self._os_worker.deleteLater)
 
         thread.finished.connect(
-            lambda t=thread: release_finished_thread(self, "_os_thread", t))
+            lambda t=thread, w=self._os_worker: release_finished_thread(
+                self, "_os_thread", t, w))
         thread.start()
 
     def _on_platforms_finished(self, results: list) -> None:
@@ -1434,11 +1435,10 @@ class DevicesView(QWidget):
         self._inference_worker.device_ready.connect(self._apply_inference_result)
         self._inference_worker.finished.connect(self._on_inference_finished)
         self._inference_worker.finished.connect(thread.quit)
-        self._inference_worker.finished.connect(self._inference_worker.deleteLater)
 
         thread.finished.connect(
-            lambda t=thread: release_finished_thread(
-                self, "_inference_thread", t))
+            lambda t=thread, w=self._inference_worker: release_finished_thread(
+                self, "_inference_thread", t, w))
         thread.start()
 
     def _on_inference_finished(self, results: list) -> None:

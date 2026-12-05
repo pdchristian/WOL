@@ -1085,6 +1085,49 @@ class TestBatchCopyDialog:
         dlg.close()
 
 
+class _StubPollWorker:
+    """MetricsWorker stand-in: the poll is started, but nothing reaches a host."""
+
+    class _Sig:
+        def connect(self, *_args):
+            pass
+
+    def __init__(self, *_args, **_kwargs):
+        self.metrics_ready = _StubPollWorker._Sig()
+        self.failed = _StubPollWorker._Sig()
+
+    def moveToThread(self, _thread):
+        pass
+
+    def run(self):
+        pass
+
+    def cancel(self):
+        pass
+
+
+class _StubPollThread:
+    """QThread stand-in that only counts how often a poll started a thread."""
+
+    class _Sig:
+        def connect(self, *_args):
+            pass
+
+    def __init__(self, sink):
+        self.started = _StubPollThread._Sig()
+        self.finished = _StubPollThread._Sig()
+        self._sink = sink
+
+    def start(self):
+        self._sink.append(True)
+
+    def quit(self):
+        pass
+
+    def wait(self, *_args):
+        return True
+
+
 class TestBatchReorder:
     """Drag & drop reordering of the batch list (config write-back).
 
@@ -1278,6 +1321,50 @@ class TestBatchReorder:
         v.batch_list.sync_hover_after_move()
         for i in range(v.batch_list.count()):
             assert v.batch_list.item(i).icon().isNull()
+        v.cancel_workers()
+
+    def test_no_metrics_thread_while_dragging(self, qapp, tmp_path,
+                                              monkeypatch):
+        """A drag tick must not spawn a poll thread inside DoDragDrop's loop."""
+        cfg = ConfigManager(config_path=str(tmp_path / "dragpoll.json"))
+        cfg.add_device("WS", "AA:BB:CC:00:44:02")
+        dev_id = cfg.get_devices()[0]["id"]
+        cfg.update_device(dev_id, ip="192.168.1.21", username="u",
+                          password="p")
+        monkeypatch.setattr("wol_app.views.dashboard_view.HEADLESS_MODE",
+                            False)
+        monkeypatch.setattr("wol_app.views.dashboard_view.MetricsWorker",
+                            _StubPollWorker)
+        starts: list[bool] = []
+        monkeypatch.setattr("wol_app.views.dashboard_view.QThread",
+                            lambda: _StubPollThread(starts))
+        v = DeviceDashboardView(cfg)
+
+        def _finish_poll():
+            """Pretend the reply arrived: release the single-flight flag."""
+            v._metrics_thread = None
+            v._metrics_worker = None
+            v._metrics_busy = False
+
+        v.set_device(dev_id)
+        assert len(starts) == 1 and v._metrics_busy is True
+        _finish_poll()
+        v._poll_metrics()
+        assert len(starts) == 2
+
+        _finish_poll()
+        v._begin_batch_drag()
+        try:
+            v._poll_metrics()
+        finally:
+            v._end_batch_drag()
+        assert len(starts) == 2               # this tick was skipped
+        assert v._metrics_thread is None
+        assert v._metrics_busy is False
+        _finish_poll()
+        v._poll_metrics()
+        assert len(starts) == 3               # after the drag it polls again
+        _finish_poll()
         v.cancel_workers()
 
 

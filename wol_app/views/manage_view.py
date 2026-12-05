@@ -18,7 +18,7 @@ from ``ScanWorker``, :mod:`wol_app.app_core` and :mod:`wol_app.device_io`.
 
 from typing import Any
 
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -414,14 +414,14 @@ class ManageView(QWidget):
         self._scan_worker.progress.connect(self._on_scan_progress)
         self._scan_worker.finished.connect(self._on_scan_finished)
         self._scan_worker.finished.connect(thread.quit)
-        self._scan_worker.finished.connect(self._scan_worker.deleteLater)
 
-        thread.finished.connect(lambda t=thread: self._scan_thread_done(t))
+        thread.finished.connect(
+            lambda t=thread, w=self._scan_worker: self._scan_thread_done(t, w))
         thread.start()
 
-    def _scan_thread_done(self, thread: QThread) -> None:
+    def _scan_thread_done(self, thread: QThread, worker: QObject) -> None:
         """Release *thread*; only the newest scan may re-enable the button."""
-        if release_finished_thread(self, "_scan_thread", thread):
+        if release_finished_thread(self, "_scan_thread", thread, worker):
             self.scan_btn.setEnabled(True)
 
     def _on_scan_progress(self, message: str, current: int, total: int) -> None:
@@ -618,10 +618,10 @@ class ManageView(QWidget):
         thread.started.connect(self._status_worker.run)
         self._status_worker.finished.connect(self._on_statuses_finished)
         self._status_worker.finished.connect(thread.quit)
-        self._status_worker.finished.connect(self._status_worker.deleteLater)
 
         thread.finished.connect(
-            lambda t=thread: release_finished_thread(self, "_status_thread", t))
+            lambda t=thread, w=self._status_worker: release_finished_thread(
+                self, "_status_thread", t, w))
         thread.start()
 
     def _on_statuses_finished(self, results: list) -> None:

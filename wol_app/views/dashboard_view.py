@@ -65,7 +65,7 @@ from wol_app.config import (
     MAX_BATCHES_PER_DEVICE,
     ConfigManager,
 )
-from wol_app.app_core import HEADLESS_MODE
+from wol_app.app_core import HEADLESS_MODE, retire_thread
 from wol_app.metrics_worker import BatchWorker, MetricsWorker
 from wol_app.modern_theme import current_tokens
 from wol_app.translations import Translations
@@ -1494,6 +1494,11 @@ class DeviceDashboardView(QWidget):
     def _poll_metrics(self) -> None:
         if self._device is None or self._metrics_busy:
             return  # single-flight: skip while a request is still running
+        if self._batch_reordering:
+            # A batch drag runs a nested Qt event loop (DoDragDrop). Starting a
+            # poll — and rebuilding the panel from its reply — inside that loop
+            # is churn at exactly the wrong moment, so this tick is skipped.
+            return
         if HEADLESS_MODE:
             # No network I/O in headless/test runs (mirrors DevicesView).
             return
@@ -1522,17 +1527,20 @@ class DeviceDashboardView(QWidget):
         worker.failed.connect(self._on_metrics_failed)
         worker.metrics_ready.connect(thread.quit)
         worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
-        # Capture the thread: a stale worker finishing late must not clear
-        # the references of a newer poll (device switch / restart).
+        # Capture thread *and* worker: a stale poll finishing late must not
+        # clear the references of a newer one (device switch / restart), and
+        # neither object may go through deleteLater() — see app_core's note on
+        # QThread retirement.
         thread.finished.connect(
-            lambda t=thread: self._metrics_thread_done(t))
+            lambda t=thread, w=worker: self._metrics_thread_done(t, w))
         self._metrics_worker = worker
         self._metrics_thread = thread
         thread.start()
 
-    def _metrics_thread_done(self, thread: QThread | None = None) -> None:
+    def _metrics_thread_done(self, thread: QThread | None = None,
+                             worker: MetricsWorker | None = None) -> None:
+        if thread is not None:
+            retire_thread(thread, worker)
         if thread is not None and self._metrics_thread is not thread:
             return  # stale worker — the current poll keeps its state
         self._metrics_busy = False
@@ -2161,15 +2169,18 @@ class DeviceDashboardView(QWidget):
         worker.failed.connect(self._on_batch_failed)
         worker.batch_finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
+        # No deleteLater() for the thread or the worker moved into it; both are
+        # retired once the OS thread has really ended (see app_core).
         thread.finished.connect(
-            lambda t=thread: self._batch_thread_done(t))
+            lambda t=thread, w=worker: self._batch_thread_done(t, w))
         self._batch_worker = worker
         self._batch_thread = thread
         thread.start()
 
-    def _batch_thread_done(self, thread: QThread | None = None) -> None:
+    def _batch_thread_done(self, thread: QThread | None = None,
+                           worker: BatchWorker | None = None) -> None:
+        if thread is not None:
+            retire_thread(thread, worker)
         if thread is not None and self._batch_thread is not thread:
             return  # stale worker — the current batch keeps its state
         self._batch_thread = None

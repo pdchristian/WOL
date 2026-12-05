@@ -138,6 +138,11 @@ Scheduler              → threading.Timer (60s recurrence, re-arms on each chec
 **Module-level thread registry** (`_active_threads` in `app_core.py`):
 All created QThread instances are appended to a module-level list `_active_threads` to prevent premature garbage collection during C-level I/O operations. Threads are removed from the registry on the `finished` signal via a connected callback.
 
+**Thread retirement — never `deleteLater()` a QThread** (`retire_thread()` in `app_core.py`):
+Finished workers are *retired* instead of scheduled for deferred deletion. `retire_thread(thread, worker)` parks strong Python references to the QThread and its moved `QObject` in the module list `_retiring`; a 100 ms `QTimer` drops them (worker first, then the thread) once `isFinished()` reports true. The view-side helper `release_finished_thread(owner, attr, thread, worker)` clears the view's attribute only while the very same object is still stored there — the callback of an obsolete sweep must never unset the current one — and then retires the pair.
+
+Why this is a hard rule: `QThread::deleteLater()` posts the deletion into the *finishing thread's own* event queue. Qt executes it inside `QThreadPrivate::finish()` while holding that thread's internal mutex, and sip needs the GIL for the Python part of the destructor. A GUI thread that drops the last reference in the meantime blocks in `~QThread` (`wait(Forever)` in state `Finishing`) with the GIL held — a guaranteed deadlock as soon as a nested event loop (native `DoDragDrop`, modal dialogs) pumps the queued deletion: the window stops reacting, no traceback, no crash dialog (older Qt turned the same mistake into `qFatal` → `0xC0000409`). The same applies to any `QObject` whose thread affinity is the worker thread. `thread.wait(timeout)` remains safe because PyQt6 releases the GIL while waiting, so `cancel_workers()` and the `aboutToQuit` handler still call it. While a batch reorder is in flight (`_batch_reordering`), the metrics poller skips its tick so that no new worker is created inside the drag loop.
+
 **HEADLESS_MODE** environment variable:
 When set, disables all background threads (status worker, update checker, scheduler) for test/CI environments.
 
