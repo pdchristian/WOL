@@ -535,6 +535,88 @@ QMessageBox QLabel {{ color: {t['text']}; background: transparent; }}
     font-size: 11px; font-style: italic;
 }}
 
+/* ── Config merge / load-from-host wizard ────────────────────────────── */
+#stepIdle {{ color: {t['text_dim']}; font-size: 11px; font-weight: 600; }}
+#stepActive {{ color: {t['accent']}; font-size: 11px; font-weight: 700; }}
+#stepDone {{ color: {t['text']}; font-size: 11px; font-weight: 600; }}
+#mergeSource {{ color: {t['text']}; font-size: 13px; font-weight: 600; }}
+#mergeSourceMono {{
+    color: {t['text_dim']}; font-family: Consolas, monospace; font-size: 12px;
+}}
+#mergeBanner {{
+    background: {t['surface']};
+    border: 1px solid {t['border']}; border-radius: 10px;
+    color: {t['text_dim']}; padding: 10px 12px;
+}}
+#mergeBannerError {{
+    background: {t['surface']};
+    border: 1px solid {t['danger']}; border-radius: 10px;
+    color: {t['danger']}; padding: 10px 12px;
+}}
+#mergeBannerWarn {{
+    background: rgba(245, 158, 11, 0.07);
+    border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 10px;
+    color: {t['text_dim']}; padding: 10px 12px;
+}}
+#mergeChips {{ color: {t['text_dim']}; font-size: 12px; }}
+#mergeColHead {{ color: {t['text_faint']}; font-size: 11px; font-weight: 600; }}
+#tagNew {{
+    background: rgba(0, 184, 169, 0.14); color: {t['accent']};
+    border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+}}
+#tagUpdated {{
+    background: rgba(245, 158, 11, 0.15); color: {t['unknown']};
+    border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+}}
+#tagUnchanged {{
+    background: {t['surface_hover']}; color: {t['text_dim']};
+    border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+}}
+#tagInvalid {{
+    background: rgba(224, 72, 90, 0.15); color: {t['danger']};
+    border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+}}
+#tagKeeps {{
+    background: {t['surface_hover']}; color: {t['text_faint']};
+    border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
+}}
+#mergePwNote {{ color: {t['text_faint']}; font-size: 11px; font-style: italic; }}
+#mergeChanges {{ color: {t['text_dim']}; font-size: 12px; }}
+#mergeSummary {{ color: {t['text']}; font-size: 13px; font-weight: 600; }}
+
+/* ── Load-from-host: known-device picker ─────────────────────────────── */
+#loadTabIdle {{
+    background: {t['bg']}; color: {t['text_dim']};
+    border: 1px solid {t['border']}; border-radius: 8px;
+    padding: 7px 16px; font-size: 13px; font-weight: 600;
+}}
+#loadTabIdle:hover {{ background: {t['surface_hover']}; color: {t['text']}; }}
+#loadTabOn {{
+    background: rgba(0, 184, 169, 0.16); color: {t['accent']};
+    border: 1px solid rgba(0, 184, 169, 0.45); border-radius: 8px;
+    padding: 7px 16px; font-size: 13px; font-weight: 700;
+}}
+#loadPickList {{
+    background: {t['bg']}; border: 1px solid {t['border']}; border-radius: 10px;
+    color: {t['text']}; font-size: 13px; padding: 4px; outline: none;
+}}
+#loadPickList::item {{ padding: 8px 10px; border-radius: 8px; color: {t['text']}; }}
+#loadPickList::item:hover {{ background: {t['surface_hover']}; }}
+#loadPickList::item:selected {{
+    background: rgba(0, 184, 169, 0.12); color: {t['text']};
+    border-left: 3px solid {t['accent']};
+}}
+#loadPickList::item:disabled {{ color: {t['text_faint']}; }}
+#loadResetBtn {{
+    background: transparent; border: none; color: {t['text_dim']};
+    font-size: 12px; text-decoration: underline;
+}}
+#loadResetBtn:hover {{ color: {t['text']}; }}
+QLineEdit[prefilled="1"] {{
+    border: 1px solid rgba(0, 184, 169, 0.55);
+    background: rgba(0, 184, 169, 0.05);
+}}
+
 /* ── Device dashboard (metrics + batches) ────────────────────────────── */
 #metricCard {{
     background: {t['surface']};

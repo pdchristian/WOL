@@ -269,6 +269,59 @@ Die gewählte Sortierung wird **gespeichert** und gilt für **beide Ansichten**.
 2. Klicken Sie bei dem Gerät auf das Löschen-Symbol.
 3. Bestätigen Sie die Abfrage.
 
+### Geräteliste zwischen PCs übertragen (Laden und Pushen)
+Zwei Knöpfe in der Werkzeugleiste der *Geräte-Verwaltung* übertragen Ihre Geräte zwischen
+Rechnern – praktisch für einen zweiten PC, einen neuen Laptop oder eine Neuinstallation:
+
+- **Laden** (*Von Host laden*): holt die Geräteliste eines anderen PCs auf **diesen** Rechner.
+- **Auf Hosts pushen** (*Geräte auf Hosts pushen*, **ab Version 2.7.1**): schickt Ihre Geräteliste
+  an einen oder mehrere andere PCs und führt sie dort zusammen.
+
+Beide Richtungen nutzen denselben Abgleich: ein Eintrag wird wiedererkannt über
+**MAC-Adresse → IP-Adresse → exakter Name**. Ein vorhandener Eintrag behält dabei seine eigene
+**Kennung, sein Passwort und seinen API-Key** – nichts davon wandert über das Netzwerk.
+Übertragen werden ausschließlich öffentliche Felder (Name, MAC, IP, Benutzer, Plattform,
+beobachtete Prozesse, optional Batches); ein `password` oder `api_key`, der über die Leitung
+ankommt, wird vom Host verworfen. **Gelöscht wird niemals etwas**: Geräte, die nur auf dem
+Ziel existieren, bleiben stehen, und die übrigen Einstellungen, Zeitpläne und Batches des
+Ziels bleiben unberührt.
+
+**Voraussetzungen:** Auf dem Ziel muss der **WOL Host Service** laufen (siehe
+[Herunterfahren mit Host-Service](#herunterfahren-mit-host-service)); für *Auf Hosts pushen*
+in **Version 13 oder neuer** – ältere Dienste lehnen den Push ab, und das Programm weist
+darauf hin. Sie benötigen außerdem das **Host-Service-Passwort des Ziels** (den Benutzer und
+das Passwort, die auch für Shutdown auf diesem PC verwendet werden).
+
+#### Geräteliste an andere PCs senden
+1. Seitenleiste: **Verwalten**, Abschnitt *Geräte-Verwaltung* → **Auf Hosts pushen**.
+2. **Schritt 1 – Ziele:** kreuzen Sie in der Liste *Bekannte Geräte* die Ziele an; Adresse und
+   Login werden dann automatisch übernommen. Über den Reiter *Manuell* (Host, Benutzer, Passwort,
+   **Ziel hinzufügen**) lassen sich Rechner ergänzen, die nicht in Ihrer Liste stehen. Dieser PC
+   selbst ist markiert, aber gesperrt. Hat ein Ziel kein gespeichertes Host-Service-Passwort,
+   fragt das Programm beim Ankreuzen danach (*Ziel-Passwort*, einmalig – es wird nicht gespeichert);
+   ohne Passwort bleibt das Ziel abgewählt.
+3. **Schritt 2 – Vorschau:** das Programm holt die Geräteliste jedes Ziels und zeigt, was passieren
+   würde. Oben wechseln Chips zwischen den Zielen (*neu* · *Update* · *unverändert*); jede Gerätezeile
+   hat ein Ankreuzfeld, mit dem Sie einzelne Geräte für dieses Ziel ausnehmen können. Graue Zeilen
+   mit **behält** sind Geräte, die **nur auf dem Ziel** existieren – sie bleiben, wie sie sind.
+4. Mit **Alle pushen (n)** (oder *Jetzt pushen* für ein einzelnes Ziel) wird gesendet.
+5. **Schritt 3 – Fertig:** pro Ziel steht, wie viele Geräte **neu**, **aktualisiert** und
+   **unverändert** sind, darunter die Gesamtzahl der Änderungen und der Hinweis, dass Geräte,
+   die nur auf einem Ziel existieren, behalten wurden.
+
+> **Wichtig:** Die Änderung passiert **erst** nach dem Push – die Vorschau ist unverbindlich.
+> Ein Ziel muss **Host Service v13 oder neuer** ausführen; ältere Versionen zeigen eine
+> Fehlermeldung, an Ihrer Konfiguration ändert sich dann nichts.
+
+#### Geräteliste von einem anderen PC holen
+1. Seitenleiste: **Verwalten**, Abschnitt *Geräte-Verwaltung* → **Laden**.
+2. Im Feld *Bekannte Geräte filtern …* erscheinen Ihre bekannten Hosts – inklusive Markierung,
+   ob ein Passwort hinterlegt ist (🔑) oder nicht (⚠️). Ein Klick übernimmt Adresse, Benutzer
+   und Passwort in die Felder darunter.
+3. Das Programm ruft die Geräteliste des Hosts ab und zeigt einen Assistenten, der wie der
+   Geräte-Import jeden **neuen**, **aktualisierten** und **übersprungenen** Eintrag einzeln
+   aufzählt. Erst danach wird übernommen.
+
 ### Inferenz-Erreichbarkeit prüfen
 Der dritte Abschnitt des Bildschirms **Verwalten** beantwortet die Frage, die der Blitz in der Geräteansicht nicht beantworten kann: **„Ist das überwachte API von *diesem* Rechner aus erreichbar, läuft der Dienst dort überhaupt – und wird der hinterlegte API-Key akzeptiert?"**
 

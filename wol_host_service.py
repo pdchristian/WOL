@@ -83,6 +83,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 SERVICE_NAME = "WOLHostService"
@@ -93,7 +94,9 @@ SERVICE_DESCRIPTION = (
 )
 FIREWALL_RULE_NAME = "WOL Host Service"
 DEFAULT_PORT = 8765
-MAX_REQUEST_BYTES = 65536
+# One JSON line per request. Sized for a whole "set_devices" push (a full
+# device list including batches — same ceiling as the client's device wire).
+MAX_REQUEST_BYTES = 4_194_304
 
 # Protocol version reported in the "metrics" response so the client can
 # detect a host service that is too old for the dashboard features.
@@ -139,7 +142,23 @@ MAX_REQUEST_BYTES = 65536
 #    model line at all ("models" only carries the resident ones). The field
 #    is sent only when it says more than "models" (i.e. a listed model is
 #    not resident), so old clients and old hosts behave exactly as before.
-PROTOCOL_VERSION = 11
+# v12 adds the authenticated, network-gated "get_devices" command for the
+#    "Load from Host" merge: it returns the configured user's WOL Manager
+#    device list (name/mac/ip/username/enabled/shutdown_method/rdp_auth_level/
+#    rustdesk_id/os/watch_processes/batches) with the same public shape an
+#    export file has. Passwords, dashboard API keys and the internal device
+#    id are NEVER transmitted — their master key is machine-local, so a
+#    cross-host import can't decrypt them anyway. Answers "error"/"no_config"
+#    when that user has no config on this host.
+# v13 adds the authenticated, network-gated, replay-protected "set_devices"
+#    command for the "Push to Host" feature: the caller offers its own
+#    device list (same public shape as get_devices returns) and the service
+#    MERGES it into the authenticated user's local config — match by
+#    normalised MAC, then IP, then exact name; add/update only, never
+#    delete; incoming "password"/"api_key"/"id" fields are dropped, so the
+#    target always keeps its own secrets. Options: "include_batches" and
+#    "include_platform_watch". Answers new/updated/unchanged/invalid counts.
+PROTOCOL_VERSION = 13
 
 # Max number of entries in a "watch" list (client configures e.g.
 # ["llama-server.exe", "ollama.exe:11434"] - keep the loop bounded).
@@ -496,8 +515,8 @@ def auth_record_success(client_ip: str, username: str) -> None:
 # Every request carries credentials, so a captured request can be replayed
 # verbatim by anyone able to observe the (unencrypted) LAN traffic - the
 # service cannot tell a replay from the original. For the privileged,
-# one-shot commands (shutdown / reboot / run_batch) the client therefore
-# adds:
+# one-shot commands (shutdown / reboot / run_batch / set_devices) the
+# client therefore adds:
 #
 #   ts    - Unix timestamp (seconds, UTC) at the moment of sending
 #   nonce - a fresh random value, unique per request
@@ -514,7 +533,7 @@ def auth_record_success(client_ip: str, username: str) -> None:
 # accepted, so an older client keeps working against a newer service. Turn
 # the requirement on with --require-replay once every client is updated.
 
-REPLAY_PROTECTED_COMMANDS = ("shutdown", "reboot", "run_batch")
+REPLAY_PROTECTED_COMMANDS = ("shutdown", "reboot", "run_batch", "set_devices")
 REPLAY_MAX_SKEW_SECONDS = 120   # max |service clock - request ts|
 NONCE_TTL_SECONDS = 300         # a nonce stays known for >= the skew window
 NONCE_CACHE_MAX = 4096
@@ -610,7 +629,8 @@ def replay_check(request: dict, command: str) -> str | None:
 # Detection failures (NLM unavailable, unknown profile) do NOT block -
 # only an explicitly PUBLIC profile does.
 
-NETWORK_GATE_COMMANDS = ("shutdown", "reboot", "run_batch")
+NETWORK_GATE_COMMANDS = ("shutdown", "reboot", "run_batch", "get_devices",
+                         "set_devices")
 NETWORK_GATE_CACHE_SECONDS = 10.0
 
 _NLM_CATEGORY_PUBLIC = 0
@@ -1798,6 +1818,392 @@ def _is_valid_utf8(data: bytes) -> bool:
         return False
 
 
+# --- Cross-host config load ("get_devices", protocol v12) ---
+#
+# A WOL Manager on another machine asks this service for the configured
+# user's device list so it can be merged. The device master key lives only on
+# the source machine (Windows DPAPI), so passwords and dashboard API keys
+# could never be decrypted elsewhere — and we never transmit them anyway.
+# The response mirrors an export file's *public* fields only.
+
+GET_DEVICES_LIMIT = 200          # devices copied per response (bounded work)
+_GETDEV_NAME_CHARS = 64
+_GETDEV_IP_CHARS = 253
+_GETDEV_USERNAME_CHARS = 64
+_GETDEV_REMOTE_CHARS = 64        # rustdesk id
+_GETDEV_WATCH_ENTRIES = 8
+_GETDEV_WATCH_CHARS = 128
+_GETDEV_BATCHES = 50
+_GETDEV_SCRIPT_CHARS = 32_000    # must match the app + run_batch ceiling
+_GETDEV_TIMEOUT_MIN_S = 5
+_GETDEV_TIMEOUT_MAX_S = 3600
+
+
+def _public_device(dev: object) -> "dict | None":
+    """Allowlist copy of one config device (no id/password/api_key).
+
+    Returns ``None`` when the entry lacks a usable name+mac. Every value is
+    coerced/truncated defensively — a hand-edited config can never balloon or
+    poison the wire response.
+    """
+    if not isinstance(dev, dict):
+        return None
+    name = str(dev.get("name", "")).strip()[:_GETDEV_NAME_CHARS]
+    mac = str(dev.get("mac", "")).strip()
+    if not name or not mac:
+        return None
+    out: dict = {"name": name, "mac": mac}
+
+    ip = str(dev.get("ip", "") or "").strip()[:_GETDEV_IP_CHARS]
+    if ip:
+        out["ip"] = ip
+    user = str(dev.get("username", "") or "").strip()[:_GETDEV_USERNAME_CHARS]
+    if user:
+        out["username"] = user
+    out["enabled"] = bool(dev.get("enabled", True))
+
+    method = dev.get("shutdown_method")
+    if method in ("host_service", "smb"):
+        out["shutdown_method"] = method
+    try:
+        rdp = int(dev.get("rdp_auth_level"))
+    except (TypeError, ValueError):
+        rdp = None
+    if rdp in (0, 1, 2):
+        out["rdp_auth_level"] = rdp
+    rustdesk = str(dev.get("rustdesk_id", "") or "").strip()[:_GETDEV_REMOTE_CHARS]
+    if rustdesk:
+        out["rustdesk_id"] = rustdesk
+
+    os_val = str(dev.get("os", "") or "").strip().lower()[:32]
+    if os_val:
+        out["os"] = os_val
+        confidence = str(dev.get("os_confidence", "") or "").strip().lower()
+        if confidence in ("high", "medium", "low"):
+            out["os_confidence"] = confidence
+
+    watch = dev.get("watch_processes")
+    if isinstance(watch, list):
+        clean: list[str] = []
+        for entry in watch:
+            if not isinstance(entry, str):
+                continue
+            entry = entry.strip()
+            if entry and len(entry) <= _GETDEV_WATCH_CHARS and entry not in clean:
+                clean.append(entry)
+            if len(clean) >= _GETDEV_WATCH_ENTRIES:
+                break
+        if clean:
+            out["watch_processes"] = clean
+
+    batches = dev.get("batches")
+    if isinstance(batches, list):
+        clean_b: list[dict] = []
+        for b in batches:
+            if not isinstance(b, dict):
+                continue
+            script = str(b.get("script", ""))
+            if not script.strip():
+                continue
+            try:
+                timeout = int(b.get("timeout", BATCH_TIMEOUT_DEFAULT))
+            except (TypeError, ValueError):
+                timeout = BATCH_TIMEOUT_DEFAULT
+            clean_b.append({
+                "id": (str(b.get("id", ""))[:64] or f"b{len(clean_b) + 1}"),
+                "name": str(b.get("name", ""))[:64],
+                "script": script[:_GETDEV_SCRIPT_CHARS],
+                "timeout": min(_GETDEV_TIMEOUT_MAX_S,
+                               max(_GETDEV_TIMEOUT_MIN_S, timeout)),
+            })
+            if len(clean_b) >= _GETDEV_BATCHES:
+                break
+        if clean_b:
+            out["batches"] = clean_b
+            out["allow_batch"] = bool(dev.get("allow_batch", False))
+
+    return out
+
+
+def _user_app_config_path(username: str, password: str) -> "str | None":
+    """Path to the authenticated user's ``~/.wol_app/config.json``.
+
+    The service account is SYSTEM, so we resolve the user's profile folder
+    from a throwaway logon token (same trick as :func:`user_batch_env`) and
+    fall back to ``%SystemDrive%\\Users\\<name>``. ``None`` when neither works.
+    """
+    if not username or not password:
+        return None
+    profile = None
+    htoken = logon_user_token(username, password)
+    if htoken:
+        try:
+            profile = _profile_dir_from_token(htoken)
+        finally:
+            try:
+                ctypes.windll.kernel32.CloseHandle(htoken)
+            except Exception:
+                pass
+    if not profile:
+        user_part = username.split("\\", 1)[-1]
+        drive = os.environ.get("SystemDrive", "C:")
+        candidate = f"{drive}\\Users\\{user_part}"
+        profile = candidate if os.path.isdir(candidate) else None
+    if not profile:
+        return None
+    return os.path.join(profile, ".wol_app", "config.json")
+
+
+def collect_devices(username: str, password: str) -> dict:
+    """Build the ``get_devices`` response for the authenticated *username*.
+
+    Reads that user's local WOL Manager config and returns its devices with
+    secrets stripped. Never deletes anything on either side — the *client*
+    decides how to merge. Passwords/API keys/ids are excluded by
+    :func:`_public_device`.
+    """
+    path = _user_app_config_path(username, password)
+    if not path or not os.path.isfile(path):
+        return {
+            "status": "error",
+            "message": "No WOL Manager configuration found for this user on "
+                       "this host",
+            "error": "no_config",
+        }
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {
+            "status": "error",
+            "message": "The WOL Manager configuration on this host could not "
+                       "be read",
+            "error": "config_unreadable",
+        }
+    raw_devices = data.get("devices") if isinstance(data, dict) else None
+    if not isinstance(raw_devices, list):
+        raw_devices = []
+    public: list[dict] = []
+    for dev in raw_devices[:GET_DEVICES_LIMIT]:
+        item = _public_device(dev)
+        if item:
+            public.append(item)
+    hostname = ""
+    try:
+        hostname = socket.gethostname()
+    except Exception:
+        pass
+    return {
+        "status": "ok",
+        "protocol": PROTOCOL_VERSION,
+        "hostname": hostname,
+        "os": os_id(),
+        "count": len(public),
+        "devices": public,
+    }
+
+
+# --- Cross-host config push ("set_devices", protocol v13) ---
+#
+# The counterpart of "get_devices": a WOL Manager on another machine pushes
+# ITS device list into this user's config. The merge happens HERE on the
+# target with the same rules the client-side preview promised: match by
+# normalised MAC, then IP, then exact name; add and update only — never
+# delete; an existing field survives when the incoming entry does not carry
+# a value for it. Incoming entries pass through _public_device first, so a
+# "password"/"api_key"/"id" on the wire is dropped — the target keeps its
+# own secrets. All other config keys stay untouched and the file is
+# rewritten atomically (temp + replace).
+
+SET_DEVICES_LIMIT = 200          # incoming entries per request (bounded work)
+
+
+def _norm_mac(mac: object) -> str:
+    """Strip separators/case so ``aa-bb-cc-dd-ee-ff`` equals ``AA:BB:...``."""
+    return re.sub(r"[^0-9a-f]", "", str(mac or "").lower())
+
+
+def _index_devices(devs: list) -> "tuple[dict, dict, dict]":
+    """MAC/IP/name indexes over a raw config device list (first wins)."""
+    by_mac: dict = {}
+    by_ip: dict = {}
+    by_name: dict = {}
+    for dev in devs:
+        if not isinstance(dev, dict):
+            continue
+        key = _norm_mac(dev.get("mac", ""))
+        if key and key not in by_mac:
+            by_mac[key] = dev
+        ip = str(dev.get("ip", "") or "").strip().lower()
+        if ip and ip not in by_ip:
+            by_ip[ip] = dev
+        name = str(dev.get("name", ""))
+        if name and name not in by_name:
+            by_name[name] = dev
+    return by_mac, by_ip, by_name
+
+
+def _match_incoming(dev: dict, by_mac: dict, by_ip: dict,
+                    by_name: dict) -> "dict | None":
+    """MAC first, then IP, then exact name (same rule as the app's merge)."""
+    match = by_mac.get(_norm_mac(dev.get("mac", "")))
+    if match:
+        return match
+    ip = str(dev.get("ip", "") or "").strip().lower()
+    if ip:
+        match = by_ip.get(ip)
+        if match:
+            return match
+    return by_name.get(str(dev.get("name", "")))
+
+
+def _apply_public_entry(target: dict, dev: dict, *, include_batches: bool,
+                        include_platform_watch: bool) -> None:
+    """Copy the offered public fields of *dev* onto *target* (a config device).
+
+    ``password``/``api_key``/``id`` are never in *dev* (allowlist copy) and
+    are never written here — the target's own secrets always survive. Fields
+    the incoming entry does not carry are left exactly as they are.
+    """
+    target["name"] = dev["name"]
+    target["mac"] = dev["mac"]
+    if dev.get("ip"):
+        target["ip"] = dev["ip"]
+    if dev.get("username"):
+        target["username"] = dev["username"]
+    target["enabled"] = bool(dev.get("enabled", True))
+    for key in ("shutdown_method", "rdp_auth_level", "rustdesk_id"):
+        if key in dev:
+            target[key] = dev[key]
+    if include_platform_watch:
+        if "os" in dev:
+            target["os"] = dev["os"]
+            if "os_confidence" in dev:
+                target["os_confidence"] = dev["os_confidence"]
+        if "watch_processes" in dev:
+            target["watch_processes"] = dev["watch_processes"]
+    if include_batches and dev.get("batches"):
+        target["batches"] = dev["batches"]
+        target["allow_batch"] = bool(dev.get("allow_batch", False))
+
+
+def apply_devices(username: str, password: str, devices: object,
+                  options: object) -> dict:
+    """Merge a pushed device list into *username*'s local config.
+
+    Caller must have authenticated (and passed the network gate + replay
+    check). Returns ``{"status":"ok", "new": n, "updated": n,
+    "unchanged": n, "invalid": n, ...}`` or an ``error`` response with an
+    ``error`` code (no_config / config_unreadable / config_unwritable /
+    no_devices / too_many). Never deletes anything.
+    """
+    path = _user_app_config_path(username, password)
+    if not path or not os.path.isfile(path):
+        return {
+            "status": "error",
+            "message": "No WOL Manager configuration found for this user on "
+                       "this host",
+            "error": "no_config",
+        }
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {
+            "status": "error",
+            "message": "The WOL Manager configuration on this host could not "
+                       "be read",
+            "error": "config_unreadable",
+        }
+    if not isinstance(data, dict):
+        data = {}
+    existing = data.get("devices")
+    if not isinstance(existing, list):
+        existing = []
+    if not isinstance(devices, list) or not devices:
+        return {
+            "status": "error",
+            "message": "No devices to merge",
+            "error": "no_devices",
+        }
+    if len(devices) > SET_DEVICES_LIMIT:
+        return {
+            "status": "error",
+            "message": f"Too many devices (max {SET_DEVICES_LIMIT})",
+            "error": "too_many",
+        }
+    opts = options if isinstance(options, dict) else {}
+    include_batches = bool(opts.get("include_batches", False))
+    include_pw = bool(opts.get("include_platform_watch", True))
+
+    by_mac, by_ip, by_name = _index_devices(existing)
+    stats = {"new": 0, "updated": 0, "unchanged": 0, "invalid": 0}
+    for raw in devices:
+        dev = _public_device(raw)  # drops id/password/api_key, enforces caps
+        if dev is None:
+            stats["invalid"] += 1
+            continue
+        match = _match_incoming(dev, by_mac, by_ip, by_name)
+        if match is None:
+            new_dev: dict = {"id": str(uuid.uuid4())}
+            _apply_public_entry(new_dev, dev, include_batches=include_batches,
+                                include_platform_watch=include_pw)
+            existing.append(new_dev)
+            # Index the fresh device so a duplicate entry in the same
+            # request merges into it instead of being added twice.
+            mkey = _norm_mac(dev["mac"])
+            if mkey:
+                by_mac.setdefault(mkey, new_dev)
+            nip = str(dev.get("ip", "") or "").strip().lower()
+            if nip:
+                by_ip.setdefault(nip, new_dev)
+            nname = str(dev.get("name", ""))
+            if nname:
+                by_name.setdefault(nname, new_dev)
+            stats["new"] += 1
+        else:
+            before = json.dumps(match, sort_keys=True)
+            _apply_public_entry(match, dev, include_batches=include_batches,
+                                include_platform_watch=include_pw)
+            if json.dumps(match, sort_keys=True) != before:
+                stats["updated"] += 1
+            else:
+                stats["unchanged"] += 1
+    data["devices"] = existing
+
+    # Atomic rewrite (same directory, then rename). NOTE: this overwrites
+    # whatever is on disk — a WOL Manager GUI running on the target keeps
+    # its in-memory list until it reloads, exactly like an external edit.
+    tmp = path + ".push.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return {
+            "status": "error",
+            "message": "The WOL Manager configuration on this host could not "
+                       "be written",
+            "error": "config_unwritable",
+        }
+
+    hostname = ""
+    try:
+        hostname = socket.gethostname()
+    except Exception:
+        pass
+    response = {"status": "ok", "message": "set_devices accepted"}
+    response.update(stats)
+    response["protocol"] = PROTOCOL_VERSION
+    response["hostname"] = hostname
+    response["os"] = os_id()
+    return response
+
+
 def run_batch_script(script: str, timeout: float = BATCH_TIMEOUT_DEFAULT,
                      env_overrides: "dict | None" = None) -> dict:
     """Execute *script* as a temporary .cmd file and capture its output.
@@ -1928,7 +2334,8 @@ class _CommandHandler(socketserver.BaseRequestHandler):
                 )
                 return
 
-            if command not in ("metrics", "shutdown", "reboot", "run_batch"):
+            if command not in ("metrics", "shutdown", "reboot", "run_batch",
+                               "get_devices", "set_devices"):
                 self._respond(
                     {"status": "error", "message": f"Unknown command: {command}"}
                 )
@@ -2011,6 +2418,29 @@ class _CommandHandler(socketserver.BaseRequestHandler):
                 # the authenticated user so per-user app data is found (#batch).
                 self._respond(run_batch_script(script, batch_timeout,
                                                user_batch_env(username, password)))
+                return
+
+            if command == "get_devices":
+                # Cross-host config load. Authenticated + network-gated like
+                # the power commands; the payload strips every secret (see
+                # collect_devices). Audit-logged like the other privileged ops.
+                _auth_audit(f"GET_DEVICES user={username!r} from {client_ip}")
+                self._respond(collect_devices(username, password))
+                return
+
+            if command == "set_devices":
+                # Cross-host config push (v13). Authenticated, network-gated
+                # AND replay-protected; incoming entries pass the public
+                # allowlist so secrets on the wire are dropped (see
+                # apply_devices). Merges into this user's config — never
+                # deletes, never touches stored passwords.
+                entries = request.get("devices")
+                _auth_audit(
+                    f"SET_DEVICES user={username!r} from {client_ip} "
+                    f"entries={len(entries) if isinstance(entries, list) else -1}"
+                )
+                self._respond(apply_devices(username, password,
+                                            entries, request.get("options")))
                 return
 
             # shutdown / reboot - privileged, always audit-logged.

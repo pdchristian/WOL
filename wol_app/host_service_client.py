@@ -25,6 +25,7 @@ HOST_SERVICE_PORT = 8765
 _MAX_LINE_BYTES = 4096
 _MAX_METRICS_BYTES = 16_384
 _MAX_BATCH_BYTES = 131_072
+_MAX_DEVICES_BYTES = 4_194_304  # "get_devices" — a whole (batch-carrying) config
 
 # Protocol version that introduced "metrics" / "run_batch" (host service
 # responses without a "protocol" field are older than that).
@@ -368,5 +369,115 @@ def run_batch(
 
     if str(response.get("status", "error")) != "ok":
         return False, str(response.get("message") or "Batch rejected by host service")
+
+    return True, response
+
+
+def get_devices(
+    ip: str,
+    username: str,
+    password: str,
+    port: int = HOST_SERVICE_PORT,
+    timeout: float = 10.0,
+    sock_sink: "callable | None" = None,
+) -> tuple[bool, dict | str]:
+    """Fetch the host's device list for the "Load from Host" merge (v12).
+
+    Authenticated and network-gated like the privileged commands, but the
+    host service strips every device's ``password``, ``api_key`` and internal
+    ``id`` before answering — those never leave the source machine (their
+    master key is machine-local). The response carries ``hostname``, ``os``,
+    ``count`` and a ``devices`` list of public entry dicts.
+
+    Returns ``(True, response_dict)`` on success. On failure the second
+    element is a sentinel string the caller maps to a message:
+      * ``"network_untrusted"`` — host is on a public network profile.
+      * ``"no_config"``         — the user has no WOL Manager config here.
+      * ``"unsupported"``       — the host service predates protocol v12.
+    Any other transport/auth error is the human-readable message.
+    """
+    payload: dict = {
+        "command": "get_devices",
+        "username": username or "",
+        "password": password or "",
+    }
+    ok, response = _request(
+        ip, payload, port, timeout, _MAX_DEVICES_BYTES, sock_sink
+    )
+    if not ok:
+        return False, str(response)
+
+    if str(response.get("status", "error")) != "ok":
+        error = response.get("error")
+        if error == "network_untrusted":
+            return False, "network_untrusted"
+        if error == "no_config":
+            return False, "no_config"
+        message = str(response.get("message") or "")
+        if message.startswith("Unknown command"):
+            return False, "unsupported"
+        return False, message or "Host service rejected the request"
+
+    if not isinstance(response.get("devices"), list):
+        return False, "unsupported"
+    return True, response
+
+
+def set_devices(
+    ip: str,
+    username: str,
+    password: str,
+    devices: list,
+    *,
+    include_batches: bool = False,
+    include_platform_watch: bool = True,
+    port: int = HOST_SERVICE_PORT,
+    timeout: float = 15.0,
+    sock_sink: "callable | None" = None,
+) -> tuple[bool, dict | str]:
+    """Merge our device list into the host user's config (v13 "push").
+
+    *devices* must be public entry dicts in ``get_devices`` shape — the
+    host service drops ``password``/``api_key``/``id`` fields defensively,
+    but callers must never put secrets on the wire in the first place. The
+    target merges add/update only (never deletes) and keeps its own stored
+    passwords; ``include_batches``/``include_platform_watch`` mirror the
+    wizard options.
+
+    Replay-protected like the power commands (fresh ts + nonce per call).
+    Returns ``(True, response_dict)`` with ``new``/``updated``/
+    ``unchanged``/``invalid`` counts. On failure the second element is a
+    sentinel string:
+      * ``"network_untrusted"``  — host is on a public network profile.
+      * ``"no_config"``          — the user has no WOL Manager config here.
+      * ``"config_unreadable"`` / ``"config_unwritable"`` — target config
+        could not be read/rewritten.
+      * ``"unsupported"``        — the host service predates protocol v13.
+    Any other transport/auth error is the human-readable message.
+    """
+    payload: dict = {
+        "command": "set_devices",
+        "username": username or "",
+        "password": password or "",
+        "devices": devices,
+        "options": {"include_batches": bool(include_batches),
+                    "include_platform_watch": bool(include_platform_watch)},
+    }
+    payload.update(_replay_fields())
+    ok, response = _request(
+        ip, payload, port, timeout, _MAX_DEVICES_BYTES, sock_sink
+    )
+    if not ok:
+        return False, str(response)
+
+    if str(response.get("status", "error")) != "ok":
+        error = response.get("error")
+        if error in ("network_untrusted", "no_config", "config_unreadable",
+                     "config_unwritable", "no_devices", "too_many"):
+            return False, str(error)
+        message = str(response.get("message") or "")
+        if message.startswith("Unknown command"):
+            return False, "unsupported"
+        return False, message or "Host service rejected the request"
 
     return True, response

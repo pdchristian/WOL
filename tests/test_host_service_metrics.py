@@ -1659,6 +1659,17 @@ class TestReplayProtection:
         assert wol_host_service.replay_check(
             self._fresh("run_batch"), "run_batch") is None
 
+    def test_set_devices_is_replay_protected(self, monkeypatch):
+        # v13: the write command gets the same replay hardening as the
+        # power commands — both services list it, fresh ts+nonce pass.
+        assert "set_devices" in wol_host_service.REPLAY_PROTECTED_COMMANDS
+        monkeypatch.setattr(wol_host_service, "require_replay", lambda: True)
+        err = wol_host_service.replay_check({"command": "set_devices"},
+                                            "set_devices")
+        assert err and "Missing replay protection" in err
+        assert wol_host_service.replay_check(
+            self._fresh("set_devices"), "set_devices") is None
+
 
 class TestHandlerReplay:
     """The handler enforces replay_check before authentication."""

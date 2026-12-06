@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "message": "set_devices accepted",
+  "protocol": 13,
+  "hostname": "FRAGILE",
+  "os": "windows",
+  "new": 1,
+  "updated": 1,
+  "unchanged": 5,
+  "invalid": 0
+}

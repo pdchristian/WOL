@@ -99,7 +99,8 @@ class TestServiceNetworkGate:
         monkeypatch.setattr(hsi, "allow_in_public_network", lambda: False)
         monkeypatch.setattr(hsi, "_network_category",
                             lambda: _cat(hsi, "PUBLIC"))
-        for cmd in ("shutdown", "reboot", "run_batch"):
+        for cmd in ("shutdown", "reboot", "run_batch", "get_devices",
+                    "set_devices"):
             err = hsi.network_gate_check(cmd)
             assert err and "public network" in err
 
@@ -185,6 +186,43 @@ class TestHandlerNetworkGate:
             replay_check=lambda req, cmd: None,
             network_gate_check=lambda cmd: (
                 "Blocked: host is connected to a public network"),
+            _auth_audit=lambda msg: None,
+        )
+        assert resp["status"] == "error"
+        assert resp.get("error") == "network_untrusted"
+
+    def test_public_network_rejects_get_devices(self):
+        import wol_host_service
+
+        # get_devices is privileged (it reads the user's config): on a public
+        # network the gate must reject it before any config is touched.
+        resp = self._handle(
+            wol_host_service,
+            b'{"command":"get_devices","username":"u","password":"p"}\n',
+            validate_credentials=lambda u, p: True,
+            replay_check=lambda req, cmd: None,
+            network_gate_check=lambda cmd: (
+                "Blocked: host is connected to a public network"),
+            _auth_audit=lambda msg: None,
+        )
+        assert resp["status"] == "error"
+        assert resp.get("error") == "network_untrusted"
+
+    def test_public_network_rejects_set_devices(self):
+        import wol_host_service
+
+        # set_devices is privileged (it WRITES the user's config): the gate
+        # must reject it on a public network before apply_devices runs.
+        resp = self._handle(
+            wol_host_service,
+            b'{"command":"set_devices","username":"u","password":"p",'
+            b'"devices":[{"name":"A","mac":"AA:BB"}]}\n',
+            validate_credentials=lambda u, p: True,
+            replay_check=lambda req, cmd: None,
+            network_gate_check=lambda cmd: (
+                "Blocked: host is connected to a public network"),
+            apply_devices=lambda *a: (_ for _ in ()).throw(
+                AssertionError("apply_devices must not run")),
             _auth_audit=lambda msg: None,
         )
         assert resp["status"] == "error"

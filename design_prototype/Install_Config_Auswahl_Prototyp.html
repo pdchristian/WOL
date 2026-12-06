@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Wake-on-LAN – Installations-Dialog: Config-Datei auswählen (Prototyp)</title>
+<style>
+  /* ===== Desktop-artiger Hintergrund, damit das Installer-Fenster hervorsticht ===== */
+  :root {
+    --ink: #1b1b1b;
+    --ink-dim: #5c6169;
+    --line: #d6d4d2;
+    --win-bg: #ffffff;
+    --win-band: #f8e7e4;          /* rosa Kopfband wie im echten Setup */
+    --win-band-line: #e7cfcb;
+    --win-foot: #f3f3f3;
+    --btn-bg: #fbfbfb;
+    --btn-border: #8a8a8a;
+    --accent: #0067c0;            /* Windows-Blau für Default-Buttons */
+    --ok: #107c10;
+    --warn: #9a6700;
+    --danger: #c72e2e;
+    --teal: #00796b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; }
+  body {
+    background: #171a21;
+    background-image: radial-gradient(1200px 600px at 30% -10%, #232838 0%, #171a21 60%);
+    color: #e6e8ee; min-height: 100vh;
+    display: flex; align-items: flex-start; justify-content: center;
+    gap: 26px; padding: 34px 22px; flex-wrap: wrap;
+  }
+
+  /* =======================================================================
+     Installer-Fenster (Inno Setup 6, WizardStyle=modern) – originalgetreu
+     ======================================================================= */
+  .win {
+    width: 620px; flex-shrink: 0;
+    background: var(--win-bg); color: var(--ink);
+    border-radius: 8px 8px 4px 4px; overflow: hidden;
+    box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px #3a3a3a;
+    position: relative;
+  }
+  .titlebar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; background: #fff; border-bottom: 1px solid #eee;
+    font-size: 12.5px; color: #333;
+  }
+  .titlebar .favicon {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #38a790, #1f6f5f);
+    position: relative; flex-shrink: 0;
+  }
+  .titlebar .favicon::after {
+    content: ""; position: absolute; left: 6px; top: 4px; width: 4px; height: 5px;
+    border: 1.5px solid #fff; border-bottom: none; border-radius: 3px 3px 0 0;
+  }
+  .titlebar .t { flex: 1; }
+  .winbtns { display: flex; gap: 2px; }
+  .winbtn { width: 34px; height: 24px; border: none; background: none; color: #555; font-size: 11px; border-radius: 4px; cursor: default; }
+  .winbtn:hover { background: #eee; }
+  .winbtn.x:hover { background: #e81123; color: #fff; }
+
+  /* Kopfband mit Seiten-Titel + Wizard-Grafik */
+  .wiz-head {
+    background: var(--win-band);
+    border-bottom: 1px solid var(--win-band-line);
+    padding: 14px 22px 14px 16px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    min-height: 96px;
+  }
+  .wiz-head .h1 { font-size: 13.5px; font-weight: 600; color: #2b2b2b; }
+  .wiz-head .h2 { font-size: 12px; color: #6b5450; margin-top: 5px; max-width: 400px; line-height: 1.45; }
+  .wiz-img { width: 96px; height: 76px; flex-shrink: 0; opacity: .95; }
+
+  .wiz-body { padding: 20px 22px 16px; min-height: 320px; font-size: 12.5px; }
+
+  .wiz-foot {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-top: 1px solid #e2e2e2;
+    background: linear-gradient(#fbfbfb, #f2f2f2);
+  }
+  .wbtn {
+    min-width: 84px; padding: 6px 14px; font-size: 12.5px;
+    background: var(--btn-bg); border: 1px solid var(--btn-border);
+    border-radius: 3px; color: var(--ink); cursor: pointer;
+  }
+  .wbtn:hover:not(:disabled) { background: #e9f2fa; border-color: #6aa6d8; }
+  .wbtn.default { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0,103,192,.45); }
+  .wbtn:disabled { color: #9b9b9b; border-color: #c9c9c9; background: #f4f4f4; cursor: default; }
+  .wbtn.x { margin-left: 14px; }
+
+  /* ===== Konfigurations-Seite ===== */
+  .lead { font-size: 12.5px; color: #3c3f45; margin-bottom: 14px; line-height: 1.5; }
+  .lead b { color: #111; }
+
+  .rgroup { border: 1px solid var(--line); border-radius: 6px; padding: 4px 0; margin-bottom: 14px; }
+  .ritem { padding: 10px 12px; border-radius: 4px; cursor: pointer; display: block; }
+  .ritem + .ritem { border-top: 1px solid #ececec; }
+  .ritem:hover { background: #f6f6f6; }
+  .ritem input[type=radio] { accent-color: var(--accent); margin: 0 8px 0 2px; vertical-align: -1px; }
+  .ritem .rt { font-weight: 600; font-size: 12.5px; }
+  .ritem .rd { display: block; font-size: 11.5px; color: var(--ink-dim); margin: 4px 0 0 23px; line-height: 1.45; }
+  .ritem.disabled { opacity: .45; cursor: default; }
+  .ritem.disabled:hover { background: none; }
+
+  .pill {
+    display: inline-block; font-size: 10.5px; font-weight: 600; border-radius: 999px;
+    padding: 1px 8px; margin-left: 8px; vertical-align: 1px;
+  }
+  .pill.found { background: #e4f2e4; color: var(--ok); border: 1px solid #b9dcb9; }
+  .pill.missing { background: #fdf3e0; color: var(--warn); border: 1px solid #ecd9ae; }
+
+  .filerow { margin: 8px 0 2px 23px; display: flex; gap: 8px; align-items: center; }
+  .filerow input[type=text] {
+    flex: 1; font-size: 12px; padding: 6px 9px; border: 1px solid #b9b9b9; border-radius: 3px;
+    background: #fff; color: var(--ink); outline: none; min-width: 0;
+  }
+  .filerow input[type=text]:focus { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0,103,192,.35); }
+  .filerow input.invalid { border-color: var(--danger); box-shadow: 0 0 0 1px rgba(199,46,46,.3); }
+  .filerow .wbtn { min-width: 0; padding: 6px 12px; }
+  .fileinfo { margin: 6px 0 0 23px; font-size: 11.5px; color: var(--ink-dim); line-height: 1.5; }
+  .fileinfo.err { color: var(--danger); }
+  .fileinfo.ok b { color: #111; }
+
+  .infobox {
+    display: flex; gap: 9px; align-items: flex-start;
+    background: #f4f8fb; border: 1px solid #d4e3ef; border-radius: 5px;
+    padding: 9px 12px; font-size: 11.5px; color: #40556a; line-height: 1.5; margin-top: 4px;
+  }
+  .infobox .ic { flex-shrink: 0; width: 15px; height: 15px; border-radius: 50%; background: var(--accent);
+    color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+
+  /* ===== Bereit-zur-Installation-Seite ===== */
+  .ready-list { background: #f7f7f7; border: 1px solid #e0e0e0; border-radius: 4px;
+    padding: 10px 12px; font-size: 12px; line-height: 1.8; white-space: pre-line; color: #333; }
+  .ready-list .cfg-line { color: var(--teal); font-weight: 600; }
+
+  /* ===== Datei-Auswahl-Dialog (simulierter Windows-Dateibrowser) ===== */
+  .mask { position: absolute; inset: 0; background: rgba(20,20,25,.42); display: none;
+    align-items: center; justify-content: center; z-index: 40; }
+  .mask.open { display: flex; }
+  .filedlg {
+    width: 470px; background: #fff; border-radius: 8px; box-shadow: 0 14px 40px rgba(0,0,0,.4);
+    color: var(--ink); overflow: hidden; animation: pop .16s ease;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; } }
+  .filedlg .fd-title { padding: 12px 16px; font-size: 13px; font-weight: 600; border-bottom: 1px solid #e8e8e8;
+    display: flex; justify-content: space-between; align-items: center; }
+  .filedlg .fd-close { border: none; background: none; font-size: 15px; color: #777; cursor: pointer; }
+  .fd-crumb { padding: 8px 16px; font-size: 11.5px; color: var(--ink-dim); border-bottom: 1px solid #eee;
+    display: flex; gap: 6px; align-items: center; }
+  .fd-crumb .up { margin-left: auto; }
+  .fd-list { max-height: 240px; overflow: auto; }
+  .fd-row { display: flex; align-items: center; gap: 10px; padding: 7px 16px; font-size: 12px; cursor: pointer; }
+  .fd-row:hover { background: #f2f7fc; }
+  .fd-row.sel { background: #e3f0fb; outline: 1px solid #a8cdec; }
+  .fd-row .fi { width: 18px; text-align: center; font-size: 13px; }
+  .fd-row .fn { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fd-row .fs { color: var(--ink-dim); font-size: 11px; width: 70px; text-align: right; }
+  .fd-row.dir .fi { color: #d8a23a; }
+  .fd-foot { border-top: 1px solid #e8e8e8; padding: 10px 16px; }
+  .fd-foot .lab { font-size: 11px; color: var(--ink-dim); margin-bottom: 4px; }
+  .fd-foot input { width: 100%; font-size: 12px; padding: 6px 8px; border: 1px solid #bbb; border-radius: 3px; }
+  .fd-err { font-size: 11.5px; color: var(--danger); margin-top: 6px; display: none; }
+  .fd-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+
+  /* ===== Task-Dialog (Ergebnis nach "Installieren") ===== */
+  .taskdlg { width: 430px; background: #fff; border-radius: 8px; box-shadow: 0 14px 40px rgba(0,0,0,.4);
+    color: var(--ink); padding: 20px 22px 16px; animation: pop .16s ease; }
+  .taskdlg .td-head { display: flex; gap: 13px; align-items: flex-start; }
+  .taskdlg .td-ic { width: 34px; height: 34px; border-radius: 50%; background: var(--ok); color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; flex-shrink: 0; }
+  .taskdlg .td-t { font-size: 13.5px; font-weight: 600; }
+  .taskdlg pre { margin-top: 12px; background: #f5f5f5; border: 1px solid #e2e2e2; border-radius: 4px;
+    padding: 9px 11px; font-family: Consolas, monospace; font-size: 10.8px; white-space: pre-wrap; color: #2d3338; }
+  .taskdlg .td-btns { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+  /* =======================================================================
+     Rechts: Hinweise / Mapping auf setup.iss  (dunkler Stil wie andere Prototypen)
+     ======================================================================= */
+  .notes { width: 430px; max-width: 92vw; background: #1a1d24; border: 1px solid #2c303a;
+    border-radius: 14px; padding: 22px 24px; font-size: 13px; line-height: 1.55; color: #dfe3ea; }
+  .notes h2 { font-size: 16px; margin-bottom: 4px; }
+  .notes .sub { color: #9aa0ab; font-size: 12px; margin-bottom: 16px; }
+  .notes h3 { font-size: 13px; margin: 18px 0 8px; color: #00b8a9; }
+  .notes ul { margin-left: 18px; }
+  .notes li { margin-bottom: 6px; }
+  .notes code { font-family: Consolas, monospace; font-size: 11.5px; background: #10131a;
+    border: 1px solid #2c303a; border-radius: 4px; padding: 1px 5px; color: #cfe3ff; }
+  .notes pre { font-family: Consolas, monospace; font-size: 11px; background: #10131a;
+    border: 1px solid #2c303a; border-radius: 8px; padding: 10px 12px; overflow: auto; color: #c9d4e4; line-height: 1.5; }
+  .notes .togglebar { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; }
+  .nbtn { border: 1px solid #2c303a; background: #232733; color: #dfe3ea; border-radius: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  .nbtn.on { background: rgba(0,184,169,.16); color: #00b8a9; border-color: rgba(0,184,169,.5); font-weight: 600; }
+  .livecmd { margin-top: 10px; }
+  .livecmd pre { border-color: rgba(0,184,169,.4); }
+  .cmp { margin-top: 14px; background: #10131a; border: 1px solid #2c303a; border-radius: 10px; padding: 12px 14px; }
+  .cmp .ct { font-size: 11.5px; color: #9aa0ab; margin-bottom: 8px; }
+  .oldbox { background: #fff; color: #1b1b1b; border-radius: 6px; padding: 14px 16px; font-size: 12px; }
+  .oldbox .ot { font-weight: 600; margin-bottom: 8px; font-size: 12.5px; }
+  .oldbox .obtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: #10131a; border: 1px solid #00b8a9; color: #dfe3ea; border-radius: 10px;
+    padding: 10px 16px; font-size: 12.5px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- ============================ INSTALLER-FENSTER ============================ -->
+<div class="win" id="win">
+  <div class="titlebar">
+    <div class="favicon"></div>
+    <div class="t">Setup – Wake-on-LAN Manager</div>
+    <div class="winbtns">
+      <button class="winbtn">–</button>
+      <button class="winbtn">▢</button>
+      <button class="winbtn x">✕</button>
+    </div>
+  </div>
+
+  <div class="wiz-head">
+    <div>
+      <div class="h1" id="pageTitle">Konfiguration</div>
+      <div class="h2" id="pageDesc">Eine bestehende Installation wurde gefunden. Bitte wählen Sie, wie mit der Geräte-Konfiguration verfahren werden soll.</div>
+    </div>
+    <svg class="wiz-img" viewBox="0 0 96 76">
+      <path d="M20 30 48 18l28 12v30L48 72 20 60Z" fill="#dfe7ea" stroke="#9fb0b6" stroke-width="1.4"/>
+      <path d="M20 30 48 42l28-12M48 42v30" fill="none" stroke="#9fb0b6" stroke-width="1.2"/>
+      <path d="M48 22a11 11 0 1 0 .1 0Z" fill="none" stroke="#2c8577" stroke-width="2.2"/>
+      <path d="M48 14v8" stroke="#2c8577" stroke-width="2.2"/>
+    </svg>
+  </div>
+
+  <!-- ---------------- Seite 1: Konfigurations-Auswahl ---------------- -->
+  <div class="wiz-body" id="pageConfig">
+    <div class="lead">Das Setup hat eine bestehende Installation von <b>Wake-on-LAN Manager</b> gefunden.<br>
+      Was soll mit den Geräten und Einstellungen passieren?</div>
+
+    <div class="rgroup" role="radiogroup" aria-label="Konfiguration">
+      <label class="ritem" id="optKeep">
+        <input type="radio" name="cfgmode" value="keep">
+        <span class="rt">Vorhandene Geräte und Einstellungen behalten</span>
+        <span class="rd">Die Konfiguration der aktuellen Installation (<code>~\.wol_app\devices.json</code>) bleibt unverändert.</span>
+      </label>
+
+      <label class="ritem" id="optImport">
+        <input type="radio" name="cfgmode" value="import">
+        <span class="rt">Config-Datei übernehmen</span>
+        <span class="pill found" id="foundPill">✓ Im Installer-Verzeichnis gefunden</span>
+        <span class="pill missing" id="missingPill" style="display:none">Keine devices.json im Installer-Verzeichnis</span>
+        <span class="rd">Eine <code>devices.json</code> (z.&nbsp;B. ein Export) wird übernommen und ersetzt die vorhandene Geräteliste.</span>
+        <div class="filerow">
+          <input type="text" id="pathInput" spellcheck="false" placeholder="Pfad zur devices.json …">
+          <button class="wbtn" id="browseBtn" type="button">Durchsuchen…</button>
+        </div>
+        <div class="fileinfo" id="fileInfo"></div>
+      </label>
+
+      <label class="ritem" id="optFresh">
+        <input type="radio" name="cfgmode" value="fresh">
+        <span class="rt">Neu beginnen – vorhandene Daten entfernen</span>
+        <span class="rd">Geräte und Einstellungen (<code>~\.wol_app</code>) werden restlos gelöscht; die Installation startet leer.</span>
+      </label>
+    </div>
+
+    <div class="infobox">
+      <span class="ic">i</span>
+      <span>Unterstützt wird eine <b>devices.json</b> im Format des App-Exports. Hinweis: Exporte können
+        Geräte-Passwörter im Klartext enthalten – übernehmen Sie nur Dateien aus vertrauenswürdiger Quelle.
+        Liegt eine <b>devices.json</b> neben dem Installer, wird sie automatisch vorausgewählt.</span>
+    </div>
+  </div>
+
+  <!-- ---------------- Seite 2: Bereit zur Installation ---------------- -->
+  <div class="wiz-body" id="pageReady" style="display:none">
+    <div class="lead">Die folgenden Schritte werden während der Installation ausgeführt:</div>
+    <div class="ready-list" id="readyList"></div>
+  </div>
+
+  <!-- ---------------- Fußleiste ---------------- -->
+  <div class="wiz-foot">
+    <button class="wbtn" id="backBtn" disabled>&lt; Zurück</button>
+    <button class="wbtn default" id="nextBtn">Weiter &gt;</button>
+    <button class="wbtn x" id="cancelBtn">Abbrechen</button>
+  </div>
+
+  <!-- ---------------- simulierter Datei-Auswahl-Dialog ---------------- -->
+  <div class="mask" id="fileMask">
+    <div class="filedlg">
+      <div class="fd-title">Config-Datei auswählen <button class="fd-close" id="fdClose">✕</button></div>
+      <div class="fd-crumb"><span id="fdCrumb"></span><span class="up" style="font-size:11px;color:#9a9a9a">Dateityp: *.json</span></div>
+      <div class="fd-list" id="fdList"></div>
+      <div class="fd-foot">
+        <div class="lab">Dateiname:</div>
+        <input type="text" id="fdName" spellcheck="false">
+        <div class="fd-err" id="fdErr"></div>
+        <div class="fd-btns">
+          <button class="wbtn" id="fdCancel">Abbrechen</button>
+          <button class="wbtn default" id="fdOpen">Öffnen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------------- Task-Dialog nach "Installieren" ---------------- -->
+  <div class="mask" id="doneMask">
+    <div class="taskdlg">
+      <div class="td-head">
+        <div class="td-ic">✓</div>
+        <div>
+          <div class="td-t">Installation gestartet – interner Ablauf (Prototyp)</div>
+          <div style="font-size:12px;color:#5c6169;margin-top:3px">So würde das Setup <code style="font-family:Consolas">installer.exe</code> aufgrund Ihrer Auswahl aufrufen:</div>
+        </div>
+      </div>
+      <pre id="doneCmd"></pre>
+      <div class="td-btns"><button class="wbtn default" id="doneOk">Zurück zum Prototyp</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ HINWEIS-PANEL ============================ -->
+<aside class="notes">
+  <h2>Konfig-Auswahl im Setup</h2>
+  <div class="sub">Ersetzt die bisherige Ja/Nein-Abfrage in <code>PrepareToInstall</code> (setup.iss) durch eine echte Wizard-Seite mit Datei-Auswahl.</div>
+
+  <h3>Simulations-Umschalter</h3>
+  <div class="togglebar">
+    devices.json neben Installer:
+    <button class="nbtn on" id="tglFound">gefunden</button>
+    <button class="nbtn" id="tglMissing">nicht gefunden</button>
+  </div>
+
+  <h3>Aktuelle Auswahl → interne Aufrufe</h3>
+  <div class="livecmd"><pre id="liveCmd"></pre></div>
+
+  <h3>Umsetzung in setup.iss</h3>
+  <ul>
+    <li><b>Reinstall-Erkennung</b> bleibt wie heute: <code>FileExists('{app}\Wake-on-LAN Manager.exe')</code> bzw. Registry per <code>AppId</code>.</li>
+    <li>Neue <b>Custom-Page</b> nach <code>wpSelectTasks</code> (vor <code>wpReady</code>): <code>CreateCustomPage(wpSelectTasks, 'Konfiguration', …)</code>.</li>
+    <li><code>ShouldSkipPage(PageID)</code>: Seite überspringen, wenn <b>keine</b> bestehende Installation gefunden wurde.</li>
+    <li>Vorauswahl beim Seitenaufruf: <code>GetPreviousSetupPath()</code>-Ordner + <code>ExpandConstant('{src}\devices.json')</code> prüfen → falls vorhanden Pfad setzen und Modus „import“ anhaken.</li>
+    <li>Auswahl in globale Variable (<code>SelMode</code>, <code>SelPath</code>) speichern; <code>PrepareToInstall</code> führt je nach Modus <code>--remove-data</code> aus, der <b>Import</b> läuft erst in <code>ssPostInstall</code> (nach <code>--fix-permissions</code>), damit <code>~\.wol_app</code> beschreibbar gehört.</li>
+  </ul>
+  <pre>; Pseudocode
+PageCfg := CreateCustomPage(wpSelectTasks,
+  ExpandConstant('{cm:cfg_page_title}'),
+  ExpandConstant('{cm:cfg_page_desc}'));
+// Radio: keep / import / fresh  +  Edit + "Durchsuchen…"
+if FileExists(ExpandConstant('{src}\devices.json')) then
+  WizardPageEditText(PageCfg).Text := ExpandConstant('{src}\devices.json');
+
+// PrepareToInstall: nur Cleanup + ggf. --remove-data
+// ssPostInstall bei import:
+Exec('{tmp}\installer.exe',
+  '--import-config "' + SelPath + '"', ...);</pre>
+
+  <h3>Neue CustomMessages (DE-Auszug)</h3>
+  <pre>de.cfg_page_title=Konfiguration
+de.cfg_page_desc=Eine bestehende Installation wurde gefunden. …
+de.cfg_keep=Vorhandene Geräte und Einstellungen behalten
+de.cfg_import=Config-Datei übernehmen
+de.cfg_fresh=Neu beginnen – vorhandene Daten entfernen
+de.cfg_browse=Durchsuchen…
+de.cfg_found=Im Installer-Verzeichnis gefunden
+de.cfg_bad=Datei ist keine gültige devices.json (JSON erwartet)</pre>
+  <ul><li>EN/FR/ES analog ergänzen (4 Sprachen wie bisher).</li></ul>
+
+  <h3>Grenzfälle</h3>
+  <ul>
+    <li>Ungültige/schadhafte JSON → Setup-validiert per <code>installer.exe --validate-config "&lt;pfad&gt;"</code> (Exit-Code) und zeigt Fehler inline; Weiter bleibt deaktiviert.</li>
+    <li>Setup läuft erhöht: Dateiauswahl liest als Admin – OK; Import-Ziel gehört danach dem interaktiven Nutzer (<code>ensure_user_data_dir</code> + <code>--fix-permissions</code>).</li>
+    <li>Pfad mit Leerzeichen/Netzwerklaufwerk → Argumente wie üblich quoten.</li>
+    <li><code>/SILENT</code>: keine Seite; Verhalten = <code>{src}\devices.json</code> exists ? import : keep.</li>
+  </ul>
+
+  <div class="cmp">
+    <div class="ct">Bisher (Ist-Zustand, simple MsgBox in PrepareToInstall):</div>
+    <div class="oldbox">
+      <div class="ot">Eine bestehende Installation von Wake-on-LAN Manager wurde gefunden.</div>
+      <div style="color:#5c6169">Vorhandene Geräte und Einstellungen behalten?</div>
+      <div class="obtns">
+        <button class="wbtn default">Ja</button>
+        <button class="wbtn">Nein</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================ Simulierte Umgebungsdaten ============================ */
+const INSTALLER_DIR = 'C:\\Users\\cp\\Downloads';
+const DIRS = {
+  downloads: {
+    label: 'C:\\Users\\cp\\Downloads', parent: 'cp',
+    files: [
+      { n: 'devices.json', s: '12 KB', json: true, devices: 14 },
+      { n: 'Wake-on-LAN Manager WinInstaller.exe', s: '48.312 KB', json: false },
+      { n: 'README.txt', s: '2 KB', json: false },
+    ],
+  },
+  cp: {
+    label: 'C:\\Users\\cp', parent: null,
+    subdirs: [ { id: 'downloads', n: 'Downloads' }, { id: 'dokumente', n: 'Dokumente' } ],
+    files: [],
+  },
+  dokumente: {
+    label: 'C:\\Users\\cp\\Dokumente', parent: 'cp',
+    files: [
+      { n: 'alte_sicherung.json', s: '9 KB', json: true, devices: 8 },
+      { n: 'notizen.txt', s: '1 KB', json: false },
+    ],
+  },
+};
+
+/* ============================ Zustand ============================ */
+let foundNextToInstaller = true;
+let mode = 'import';                 // keep | import | fresh
+let selPath = '';
+let selInfo = null;                  // {devices} bei gültiger Datei
+let page = 'config';                 // config | ready
+
+const $ = (id) => document.getElementById(id);
+
+/* ============================ Konfig-Seite ============================ */
+function refreshConfigPage() {
+  $('foundPill').style.display   = foundNextToInstaller ? '' : 'none';
+  $('missingPill').style.display = foundNextToInstaller ? 'none' : '';
+  document.querySelectorAll('input[name=cfgmode]').forEach(r => { r.checked = (r.value === mode); });
+  const auto = foundNextToInstaller && selPath === INSTALLER_DIR + '\\devices.json';
+  const showPath = (mode === 'import');
+  $('pathInput').disabled = !showPath;
+  $('browseBtn').disabled = !showPath;
+  renderFileInfo();
+  renderFooter();
+  renderLive();
+}
+
+function renderFileInfo() {
+  const fi = $('fileInfo');
+  fi.classList.remove('err'); fi.classList.remove('ok');
+  if (mode !== 'import') { fi.textContent = ''; return; }
+  if (!selPath) {
+    fi.classList.add('err');
+    fi.textContent = foundNextToInstaller
+      ? 'Bitte eine devices.json auswählen (oben vorausgewählt, falls nicht verstellt).'
+      : 'Keine devices.json im Installer-Verzeichnis gefunden – bitte Datei auswählen.';
+    return;
+  }
+  if (!/\.json$/i.test(selPath)) {
+    fi.classList.add('err');
+    $('pathInput').classList.add('invalid');
+    fi.textContent = 'Fehler: Datei ist keine gültige devices.json (JSON erwartet).';
+    return;
+  }
+  $('pathInput').classList.remove('invalid');
+  fi.classList.add('ok');
+  const src = selPath === INSTALLER_DIR + '\\devices.json' ? ' (aus dem Installer-Verzeichnis)' : '';
+  fi.innerHTML = 'Übernahme: <b>' + selPath.split('\\').pop() + '</b>' + src +
+    (selInfo ? ' · <b>' + selInfo.devices + ' Geräte</b> erkannt · ersetzt die vorhandene Geräteliste' : ' · Inhalt wird beim Setup validiert');
+}
+
+/* ============================ Modus-Umschaltung ============================ */
+document.querySelectorAll('input[name=cfgmode]').forEach(r => {
+  r.addEventListener('change', () => { mode = r.value; refreshConfigPage(); });
+});
+document.querySelectorAll('.ritem').forEach(l =>
+  l.addEventListener('click', e => { if (e.target.tagName !== 'INPUT') e.currentTarget.querySelector('input').click(); }));
+
+$('pathInput').addEventListener('input', e => { selPath = e.target.value; selInfo = null; renderFileInfo(); renderFooter(); renderLive(); });
+
+/* ============================ Fußleiste / Seitenwechsel ============================ */
+function renderFooter() {
+  if (page === 'config') {
+    $('backBtn').disabled = true;
+    $('nextBtn').textContent = 'Weiter >';
+    $('nextBtn').disabled = (mode === 'import' && (!selPath || !/\.json$/i.test(selPath)));
+  } else {
+    $('backBtn').disabled = false;
+    $('nextBtn').textContent = 'Installieren';
+    $('nextBtn').disabled = false;
+  }
+}
+$('nextBtn').addEventListener('click', () => {
+  if (page === 'config') {
+    page = 'ready';
+    $('pageConfig').style.display = 'none';
+    $('pageReady').style.display = '';
+    $('pageTitle').textContent = 'Bereit zur Installation';
+    $('pageDesc').textContent = 'Die Installation kann nun ausgeführt werden. Klicken Sie auf „Installieren“, um fortzufahren.';
+    renderReady();
+  } else {
+    $('doneCmd').textContent = buildCommands();
+    $('doneMask').classList.add('open');
+  }
+  renderFooter();
+});
+$('backBtn').addEventListener('click', () => {
+  page = 'config';
+  $('pageReady').style.display = 'none';
+  $('pageConfig').style.display = '';
+  $('pageTitle').textContent = 'Konfiguration';
+  $('pageDesc').textContent = 'Eine bestehende Installation wurde gefunden. Bitte wählen Sie, wie mit der Geräte-Konfiguration verfahren werden soll.';
+  renderFooter();
+});
+$('cancelBtn').addEventListener('click', () => toast('Abbrechen – bricht das Setup ab (nur Prototyp).'));
+$('doneOk').addEventListener('click', () => $('doneMask').classList.remove('open'));
+
+function renderReady() {
+  let cfg;
+  if (mode === 'keep')   cfg = '• Konfiguration:  vorhandene Geräte und Einstellungen bleiben erhalten';
+  if (mode === 'fresh')  cfg = '• Konfiguration:  vorhandene Daten werden entfernt, Start ohne Geräte';
+  if (mode === 'import') cfg = '• Konfiguration:  "' + selPath.split('\\').pop() + '" wird übernommen' +
+                               (selInfo ? ' (' + selInfo.devices + ' Geräte)' : '');
+  $('readyList').innerHTML =
+    '• Verknüpfungen: Startmenüleinträge werden erstellt\n' +
+    '• Desktop-Verknüpfung: nicht ausgewählt\n' +
+    '• WOL Host Service: als Ordner installieren (empfohlen)\n' +
+    '• Setup-Zielverzeichnis: C:\\Program Files\\WakeOnLAN\n' +
+    '<span class="cfg-line">' + cfg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\u2022/g, '•') + '</span>';
+}
+
+/* ============================ Live-Kommandos im Hinweispanel ============================ */
+function buildCommands() {
+  const cleanup = 'installer.exe --preinstall-cleanup --install-dir "C:\\Program Files\\WakeOnLAN"';
+  let s = cleanup;
+  if (mode === 'fresh')  s += ' --remove-data\ninstaller.exe --fix-permissions';
+  if (mode === 'keep')   s += '\ninstaller.exe --fix-permissions';
+  if (mode === 'import') {
+    s += ' --remove-data\ninstaller.exe --fix-permissions';
+    s += '\ninstaller.exe --import-config "' + (selPath || '<keine Datei>') + '"';
+  }
+  return s;
+}
+function renderLive() { $('liveCmd').textContent = buildCommands(); }
+
+/* ============================ Datei-Auswahl-Dialog ============================ */
+let fdDir = 'downloads', fdSel = null;
+$('browseBtn').addEventListener('click', () => {
+  fdDir = (selPath && selPath.startsWith(DIRS.dokumente.label)) ? 'dokumente' : 'downloads';
+  fdSel = null;
+  renderPicker(); $('fileMask').classList.add('open');
+});
+$('fdClose').addEventListener('click', closePicker);
+$('fdCancel').addEventListener('click', closePicker);
+function closePicker() { $('fileMask').classList.remove('open'); }
+
+function renderPicker() {
+  const d = DIRS[fdDir];
+  $('fdCrumb').textContent = d.label;
+  $('fdErr').style.display = 'none';
+  $('fdName').value = fdSel ? fdSel.n : '';
+  const list = $('fdList'); list.innerHTML = '';
+  const rows = [];
+  if (d.parent) rows.push({ dir: true, n: '.. (übergeordneter Ordner)', go: d.parent });
+  (d.subdirs || []).forEach(sd => rows.push({ dir: true, n: sd.n, go: sd.id }));
+  (d.files || []).forEach(f => rows.push({ f }));
+  rows.forEach(r => {
+    const div = document.createElement('div');
+    div.className = 'fd-row' + (r.dir ? ' dir' : '') + (r.f && fdSel === r.f ? ' sel' : '');
+    div.innerHTML = '<span class="fi">' + (r.dir ? '🗀' : (r.f && r.f.json ? '🗎' : '🗋')) + '</span>' +
+      '<span class="fn">' + (r.dir ? r.n : r.f.n).replace(/</g,'&lt;') + '</span>' +
+      '<span class="fs">' + (r.dir ? '' : r.f.s) + '</span>';
+    div.addEventListener('click', () => {
+      if (r.dir) { fdDir = r.go; fdSel = null; renderPicker(); }
+      else { fdSel = r.f; $('fdName').value = r.f.n; document.querySelectorAll('.fd-row.sel').forEach(x => x.classList.remove('sel')); div.classList.add('sel'); }
+    });
+    div.addEventListener('dblclick', () => { if (!r.dir) doOpen(); });
+    list.appendChild(div);
+  });
+}
+$('fdOpen').addEventListener('click', doOpen);
+$('fdName').addEventListener('keydown', e => { if (e.key === 'Enter') doOpen(); });
+function doOpen() {
+  const name = $('fdName').value.trim() || (fdSel ? fdSel.n : '');
+  if (!name) return;
+  const known = (DIRS[fdDir].files || []).find(f => f.n.toLowerCase() === name.toLowerCase());
+  if (!known || !known.json) {
+    $('fdErr').textContent = 'Fehler: Datei ist keine gültige devices.json (JSON erwartet).';
+    $('fdErr').style.display = 'block';
+    return;
+  }
+  selPath = DIRS[fdDir].label + '\\' + known.n;
+  selInfo = known;
+  mode = 'import';
+  $('pathInput').value = selPath;
+  closePicker(); refreshConfigPage();
+}
+
+/* ============================ Simulations-Toggles ============================ */
+function setFound(v) {
+  foundNextToInstaller = v;
+  $('tglFound').classList.toggle('on', v);
+  $('tglMissing').classList.toggle('on', !v);
+  const autoPath = INSTALLER_DIR + '\\devices.json';
+  if (v && (mode === 'import' || !selPath) && !selPath) {
+    mode = 'import'; selPath = autoPath; selInfo = DIRS.downloads.files[0];
+  } else if (!v && selPath === autoPath) {
+    selPath = ''; selInfo = null;
+    if (mode === 'import') { /* Pfad leer → Nutzer muss wählen */ }
+  }
+  $('pathInput').value = selPath;
+  refreshConfigPage();
+}
+$('tglFound').addEventListener('click', () => setFound(true));
+$('tglMissing').addEventListener('click', () => setFound(false));
+
+/* ============================ Toast ============================ */
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ============================ Init: Auto-Vorauswahl ============================ */
+setFound(true);
+</script>
+</body>
+</html>

@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Wake-on-LAN – Konfiguration laden (Prototyp)</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --surface: #1a1d24;
+    --surface-hover: #232733;
+    --border: #2c303a;
+    --text: #e6e8ee;
+    --text-dim: #9aa0ab;
+    --accent: #00b8a9;
+    --accent-dark: #006b63;
+    --online: #22c55e;
+    --offline: #ef4444;
+    --unknown: #f59e0b;
+    --danger: #e0485a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; }
+  body { background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+
+  /* ===== Sidebar (Miniatur, wie dark_control_center_full) ===== */
+  .sidebar {
+    width: 210px; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 20px 12px; flex-shrink: 0;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin-bottom: 24px; }
+  .logo .mark {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 17px; color: #fff;
+  }
+  .logo span { font-weight: 600; font-size: 15px; letter-spacing: .3px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+    border-radius: 10px; color: var(--text-dim); font-size: 14px; margin-bottom: 4px; cursor: pointer;
+    border: none; background: none; text-align: left; width: 100%;
+  }
+  .nav-item:hover { background: var(--surface-hover); color: var(--text); }
+  .nav-item.active { background: rgba(0,184,169,.14); color: var(--accent); font-weight: 600; }
+  .nav-item .emoji { font-size: 16px; width: 20px; }
+
+  /* ===== Main ===== */
+  .main { flex: 1; overflow: auto; padding: 28px 36px; }
+  h1.page { font-size: 22px; font-weight: 600; }
+  .page-sub { color: var(--text-dim); font-size: 13px; margin-top: 4px; margin-bottom: 22px; }
+  h2.section { font-size: 15px; font-weight: 600; margin: 18px 0 12px; }
+
+  /* Buttons */
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 16px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    transition: background .15s, transform .1s;
+  }
+  .btn:hover { background: var(--surface-hover); transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); color: #032019; border: none; }
+  .btn.danger { background: rgba(224,72,90,.12); color: var(--danger); border: 1px solid rgba(224,72,90,.4); }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+
+  .toolbar { display: flex; gap: 10px; margin-bottom: 16px; align-items: center; }
+  .toolbar .spacer { flex: 1; }
+  .search {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; color: var(--text-dim); font-size: 14px;
+    display: flex; align-items: center; gap: 8px; min-width: 240px;
+  }
+  .search input { background: none; border: none; color: var(--text); outline: none; flex: 1; font-size: 14px; }
+
+  .badge-new {
+    font-size: 10px; font-weight: 700; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 999px; padding: 1px 7px; margin-left: 6px;
+    vertical-align: 1px;
+  }
+
+  /* Panel mit Geräteliste */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden;
+  }
+  .dev-row {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 14px;
+  }
+  .dev-row:last-child { border-bottom: none; }
+  .dev-row .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--online); box-shadow: 0 0 8px var(--online); }
+  .dev-row .nm { font-weight: 600; }
+  .dev-row .meta { color: var(--text-dim); font-size: 12px; }
+  .dev-row .fill { flex: 1; }
+
+  /* ===== Overlay / Modal ===== */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(8,10,14,.66); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    width: 680px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px 26px; animation: fade .18s ease;
+  }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 6px; }
+  .modal h2 { font-size: 20px; font-weight: 600; }
+  .modal .step-sub { color: var(--text-dim); font-size: 13px; margin-bottom: 18px; }
+  .modal-close {
+    background: none; border: none; color: var(--text-dim); font-size: 18px;
+    cursor: pointer; padding: 4px 8px; border-radius: 8px;
+  }
+  .modal-close:hover { background: var(--surface-hover); color: var(--text); }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; }
+  .field input[type=text], .field input[type=password] {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: 14px; outline: none;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field .hint { color: var(--text-dim); font-size: 12px; margin-top: 5px; }
+  .field.two { display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .field.two2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+
+  /* Info- / Warnbanner */
+  .banner {
+    display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px;
+    font-size: 13px; line-height: 1.5; margin-bottom: 16px;
+  }
+  .banner .ic { flex-shrink: 0; }
+  .banner.info { background: rgba(0,184,169,.08); border: 1px solid rgba(0,184,169,.35); color: var(--text); }
+  .banner.warn { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.35); }
+  .banner.err  { background: rgba(224,72,90,.10); border: 1px solid rgba(224,72,90,.45); }
+
+  /* Host-Kopf in Schritt 2 */
+  .host-head {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 16px; font-size: 13px;
+  }
+  .host-head .ok { color: var(--online); font-weight: 700; }
+  .host-head .fill { flex: 1; }
+  .host-head .chg { color: var(--text-dim); cursor: pointer; text-decoration: underline; }
+
+  /* Chips */
+  .chips { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px; font-weight: 600; border-radius: 999px; padding: 4px 12px;
+    border: 1px solid var(--border); background: var(--bg);
+  }
+  .chip.new { color: var(--accent); border-color: rgba(0,184,169,.5); }
+  .chip.upd { color: var(--unknown); border-color: rgba(245,158,11,.5); }
+  .chip.same { color: var(--text-dim); }
+  .chip.lock { color: var(--text-dim); }
+
+  /* Vorschau-Tabelle */
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600;
+    color: var(--text-dim); border-bottom: 1px solid var(--border); text-transform: uppercase; letter-spacing: .5px;
+  }
+  tbody td { padding: 11px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.unchanged td { color: var(--text-dim); }
+  .tag {
+    display: inline-block; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 2px 9px;
+  }
+  .tag.neu { background: rgba(0,184,169,.14); color: var(--accent); }
+  .tag.upd { background: rgba(245,158,11,.14); color: var(--unknown); }
+  .tag.same { background: rgba(154,160,171,.12); color: var(--text-dim); }
+  td .sub { color: var(--text-dim); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+  td .pw { color: var(--accent); font-size: 12px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+  /* Optionen */
+  .opt {
+    display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
+    background: var(--bg); font-size: 13px; cursor: pointer;
+  }
+  .opt .t { font-weight: 600; }
+  .opt .d { color: var(--text-dim); font-size: 12px; margin-top: 2px; line-height: 1.45; }
+  .opt.warnish .d { color: var(--unknown); }
+
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; align-items: center; }
+  .actions .sum { margin-right: auto; color: var(--text-dim); font-size: 12px; }
+
+  /* Schritt-Leiste */
+  .steps { display: flex; gap: 0; margin-bottom: 18px; }
+  .steps .st {
+    flex: 1; text-align: center; font-size: 11px; font-weight: 600; color: var(--text-dim);
+    padding: 7px 0; border-bottom: 2px solid var(--border);
+  }
+  .steps .st.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .steps .st.done { color: var(--text); border-bottom-color: var(--accent); }
+
+  /* Ergebnis */
+  .result-line { display: flex; gap: 12px; align-items: center; padding: 10px 0; font-size: 14px; border-bottom: 1px solid var(--border); }
+  .result-line:last-child { border-bottom: none; }
+  .result-line .big { font-size: 20px; font-weight: 700; width: 44px; text-align: center; }
+  .result-line .big.n { color: var(--accent); }
+  .result-line .big.u { color: var(--unknown); }
+  .result-line .big.s { color: var(--text-dim); }
+
+  .demo-link { color: var(--text-dim); font-size: 12px; text-decoration: underline; cursor: pointer; }
+  .note { color: var(--text-dim); font-size: 12px; margin-top: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<!-- ============ Sidebar ============ -->
+<div class="sidebar">
+  <div class="logo"><div class="mark">W</div><span>Wake-on-LAN</span></div>
+  <button class="nav-item"><span class="emoji">🖥️</span> Geräte</button>
+  <button class="nav-item"><span class="emoji">📊</span> Dashboard</button>
+  <button class="nav-item active"><span class="emoji">🛠️</span> Verwalten</button>
+  <button class="nav-item"><span class="emoji">🕒</span> Zeitplan</button>
+  <button class="nav-item"><span class="emoji">📄</span> Protokoll</button>
+  <button class="nav-item"><span class="emoji">⚙️</span> Einstellungen</button>
+</div>
+
+<!-- ============ Verwalten (Ausschnitt) ============ -->
+<div class="main">
+  <h1 class="page">Verwalten</h1>
+  <div class="page-sub">Geräte-Verwaltung &amp; Netzwerk-Scan</div>
+
+  <h2 class="section">Geräte-Verwaltung</h2>
+  <div class="toolbar">
+    <button class="btn primary">+ Gerät hinzufügen</button>
+    <button class="btn" id="loadBtn" title="Konfiguration von einem anderen Host laden">Laden<span class="badge-new">NEU</span></button>
+    <button class="btn">Importieren</button>
+    <button class="btn">Exportieren</button>
+    <div class="spacer"></div>
+    <div class="search"><span>🔍</span><input placeholder="Geräte durchsuchen …"></div>
+  </div>
+
+  <div class="panel">
+    <div class="dev-row">
+      <span class="dot"></span>
+      <div><div class="nm">A1-H20</div><div class="meta">192.168.2.10 · RTX 5090 · online</div></div>
+      <div class="fill"></div>
+      <span style="color:var(--text-dim)">✏️</span>
+    </div>
+    <div class="dev-row">
+      <span class="dot" style="background:var(--offline); box-shadow:none"></span>
+      <div><div class="nm">Build-NAS</div><div class="meta">192.168.2.21 · Synology · offline</div></div>
+      <div class="fill"></div>
+      <span style="color:var(--text-dim)">✏️</span>
+    </div>
+    <div class="dev-row">
+      <span class="dot" style="background:var(--unknown); box-shadow:none"></span>
+      <div><div class="nm">Office-Laptop</div><div class="meta">192.168.2.35 · Status unbekannt</div></div>
+      <div class="fill"></div>
+      <span style="color:var(--text-dim)">✏️</span>
+    </div>
+  </div>
+
+  <p class="note">
+    <b>Ablauf zum Ausprobieren:</b> „Laden“ klicken → Host + Zugangsdaten eingeben (Schritt 1) →
+    „Verbinden“ → Vorschau/Merge (Schritt 2) → „Übernehmen“ (Schritt 3).<br>
+    In Schritt 1 unten kann ein Demo-Fehlerzustand eingeblendet werden.
+  </p>
+</div>
+
+<!-- ============ Dialog „Konfiguration laden“ ============ -->
+<div class="overlay" id="ov">
+  <div class="modal">
+
+    <!-- ── Schritt 1: Verbinden ── -->
+    <div id="step1">
+      <div class="steps">
+        <div class="st on">1 · Host wählen</div>
+        <div class="st">2 · Zusammenführen</div>
+        <div class="st">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2>Konfiguration laden</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+      <div class="step-sub">Lädt die Geräteliste eines anderen PCs. Dieser Rechner braucht nichts zu exportieren — der <b>WOL Host Service</b> antwortet direkt.</div>
+
+      <div class="banner info">
+        <span class="ic">🔒</span>
+        <span>Passwörter und API-Keys werden <b>grundsätzlich nie übertragen</b>. Bestehende lokale Passwörter bleiben erhalten; neue Geräte werden ohne Passwort angelegt.</span>
+      </div>
+
+      <div class="field two">
+        <div>
+          <label>Host / IP-Adresse</label>
+          <input type="text" id="hostInput" value="192.168.2.30">
+        </div>
+        <div>
+          <label>Port</label>
+          <input type="text" value="8765">
+        </div>
+      </div>
+      <div class="field two2">
+        <div>
+          <label>Benutzername</label>
+          <input type="text" placeholder="PC2\alice oder alice">
+        </div>
+        <div>
+          <label>Passwort</label>
+          <input type="password" placeholder="Anmeldung am anderen PC">
+        </div>
+      </div>
+      <div class="field">
+        <div class="hint">Der andere Rechner muss den WOL Manager installiert haben; die Zugangsdaten gehören zum Konto <b>dort</b> (wie beim Herunterfahren).</div>
+      </div>
+
+      <div id="errBox" style="display:none" class="banner err">
+        <span class="ic">⚠️</span>
+        <span id="errText"></span>
+      </div>
+
+      <div class="actions">
+        <span class="demo-link" onclick="cycleErr()">Demo: Fehlerzustände zeigen</span>
+        <button class="btn" onclick="closeOv()">Abbrechen</button>
+        <button class="btn primary" onclick="goStep2()">Verbinden</button>
+      </div>
+    </div>
+
+    <!-- ── Schritt 2: Vorschau / Zusammenführen ── -->
+    <div id="step2" style="display:none">
+      <div class="steps">
+        <div class="st done">1 · Host wählen</div>
+        <div class="st on">2 · Zusammenführen</div>
+        <div class="st">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2>Konfiguration laden</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+
+      <div class="host-head">
+        <span class="ok">● Verbunden</span>
+        <span><b>WORKPC</b> · 192.168.2.30 · Windows · Host Service 2.6.1</span>
+        <span class="chg">abbrechen</span>
+      </div>
+
+      <div class="banner info">
+        <span class="ic">🔑</span>
+        <span>Identische Geräte werden über die <b>MAC-Adresse</b> erkannt (Fallback: IP, dann Name). Geräte, die es hier noch nicht gibt, werden <b>hinzugefügt</b> — nichts wird gelöscht. Passwörter bleiben immer lokal.</span>
+      </div>
+
+      <div class="chips">
+        <span class="chip new">3 neue Geräte</span>
+        <span class="chip upd">2 aktualisiert</span>
+        <span class="chip same">1 unverändert</span>
+        <span class="chip lock">🔒 Passwörter bleiben erhalten</span>
+      </div>
+
+      <div class="panel" style="margin-bottom:16px">
+        <table>
+          <thead>
+            <tr><th style="width:34px"></th><th>Gerät</th><th>Änderungen</th><th style="width:110px">Aktion</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>A1-H20</b><div class="sub">192.168.2.10 · MAC A4-…-H20 (identisch)</div></td>
+              <td><div class="sub">IP: .10 → .44 · Watch-Prozesse übernommen</div><div class="pw">🔒 Passwort bleibt: lokal</div></td>
+              <td><span class="tag upd">AKTUALISIERT</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Server-Rack</b><div class="sub">192.168.2.50 · MAC B2-…-07</div></td>
+              <td><div class="sub">Name: „Rack“ → „Server-Rack“ · Plattform: windows → linux</div><div class="pw">🔒 Passwort bleibt: lokal</div></td>
+              <td><span class="tag upd">AKTUALISIERT</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Build-NAS</b><div class="sub">192.168.2.21 · MAC 00-11-32-…</div></td>
+              <td><div class="sub">Existiert hier noch nicht</div><div class="pw">Ohne Passwort angelegt — „Passwort für alle gleichen Nutzer“ danach nutzbar</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Mini-Server</b><div class="sub">192.168.2.61 · MAC 4C-…-9E</div></td>
+              <td><div class="sub">Existiert hier noch nicht</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Gaming-PC</b><div class="sub">192.168.2.72 · MAC 1C-…-3A</div></td>
+              <td><div class="sub">Existiert hier noch nicht</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr class="unchanged">
+              <td><input type="checkbox" checked disabled></td>
+              <td><b>Office-Laptop</b><div class="sub">192.168.2.35</div></td>
+              <td><div class="sub">Keine Unterschiede</div></td>
+              <td><span class="tag same">UNVERÄNDERT</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="opt" onclick="tg(this)">
+        <input type="checkbox" id="optBatch">
+        <div>
+          <div class="t">Batches &amp; Skripte übernehmen</div>
+          <div class="d">⚠️ Batch-Skripte führen Code auf den Zielrechnern aus. Nur von Hosts übernehmen, denen du vertraust. (Standard: aus)</div>
+        </div>
+      </div>
+      <div class="opt" onclick="tg(this)">
+        <input type="checkbox" checked>
+        <div>
+          <div class="t">Plattform-Info &amp; Watch-Prozesse übernehmen</div>
+          <div class="d">Erkannte Plattform und überwachte Prozesse der Geräte mit übernehmen.</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <span class="sum">Übernehmen: 5 Geräte (3 neu · 2 aktualisiert)</span>
+        <button class="btn" onclick="closeOv()">Abbrechen</button>
+        <button class="btn primary" onclick="goStep3()">Übernehmen</button>
+      </div>
+    </div>
+
+    <!-- ── Schritt 3: Ergebnis ── -->
+    <div id="step3" style="display:none">
+      <div class="steps">
+        <div class="st done">1 · Host wählen</div>
+        <div class="st done">2 · Zusammenführen</div>
+        <div class="st on">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2>Fertig — Konfiguration von WORKPC geladen</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+      <div class="step-sub"></div>
+
+      <div class="panel">
+        <div class="result-line"><span class="big n">3</span><span>neue Geräte angelegt (ohne Passwort)</span></div>
+        <div class="result-line"><span class="big u">2</span><span>Geräte aktualisiert — Passwörter blieben unverändert</span></div>
+        <div class="result-line"><span class="big s">1</span><span>Gerät war unverändert</span></div>
+        <div class="result-line"><span class="big s">0</span><span>Geräte wurden gelöscht (<b>nie</b> — laden ergänzt nur)</span></div>
+      </div>
+
+      <div class="banner info" style="margin-top:16px">
+        <span class="ic">💡</span>
+        <span>Neue Geräte haben noch kein Wake-Service-Passwort. Beim nächsten Speichern eines Gerätenamens fragt der Manager, ob das Passwort auf alle Geräte gleichen Nutzers übernommen werden soll.</span>
+      </div>
+
+      <div class="actions">
+        <button class="btn primary" onclick="closeOv()">Schließen</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const errs = [
+    'Verbindung fehlgeschlagen: Auf 192.168.2.30:8765 antwortet kein WOL Host Service. Ist der Dienst auf dem anderen PC installiert und gestartet?',
+    'Anmeldung fehlgeschlagen. Benutzername/Passwort müssen zum Konto auf dem ANDEREN PC gehören.',
+    'Host-Service veraltet: „get_devices“ wird von dieser Version nicht unterstützt. Bitte WOL Host Service auf dem anderen PC aktualisieren.',
+    'Keine Konfiguration gefunden: Auf dem anderen PC wurde der WOL Manager noch nie gestartet.'
+  ];
+  let errIdx = -1;
+  function cycleErr() {
+    errIdx = (errIdx + 1) % errs.length;
+    document.getElementById('errText').textContent = errs[errIdx];
+    document.getElementById('errBox').style.display = 'flex';
+  }
+  function show(id) {
+    ['step1', 'step2', 'step3'].forEach(s => document.getElementById(s).style.display = (s === id ? 'block' : 'none'));
+    document.querySelector('.modal').scrollTop = 0;
+  }
+  function openOv() { errIdx = -1; document.getElementById('errBox').style.display = 'none'; show('step1'); document.getElementById('ov').classList.add('open'); }
+  function closeOv() { document.getElementById('ov').classList.remove('open'); }
+  function goStep2() { show('step2'); }
+  function goStep3() { show('step3'); }
+  function tg(el) {
+    if (el.tagName === 'INPUT') return;
+    const cb = el.querySelector('input[type=checkbox]');
+    if (cb && !cb.disabled && cb.id === 'optBatch') cb.checked = !cb.checked;
+  }
+  document.getElementById('loadBtn').addEventListener('click', openOv);
+  document.getElementById('ov').addEventListener('click', e => { if (e.target.id === 'ov') closeOv(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOv(); });
+</script>
+</body>
+</html>

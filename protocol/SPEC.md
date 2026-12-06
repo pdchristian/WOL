@@ -1,6 +1,6 @@
 # WOL Host Service — Wire Protocol Specification
 
-**Version:** 11 (Host Service 2.6.x) · **Port:** TCP **8765** · **Encoding:** UTF-8
+**Version:** 13 (Host Service 2.7.x) · **Port:** TCP **8765** · **Encoding:** UTF-8
 
 Referenzimplementierungen:
 
@@ -20,7 +20,8 @@ Referenzimplementierungen:
 
 * Eine TCP-Verbindung pro Kommando (verbinden → senden → lesen → schließen).
 * **Request:** genau **eine** JSON-Zeile, abgeschlossen mit `\n` (LF).
-  Maximal `65536` Bytes (`MAX_REQUEST_BYTES`).
+  Maximal `4194304` Bytes (`MAX_REQUEST_BYTES`; seit v13 — vorher 65536,
+  angehoben wegen des `set_devices`-Gerätearrays).
 * **Response:** genau **eine** JSON-Zeile, abgeschlossen mit `\n`.
 * Kein TLS, keine Framing-Header — Plaintext im LAN (Gegenstelle ist durch
   Auth geschützt). Clients sollten Sende-/Lese-Timeouts von ≥ 10 s setzen.
@@ -35,13 +36,13 @@ Referenzimplementierungen:
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `command` | string | `status` \| `metrics` \| `shutdown` \| `reboot` \| `run_batch` (case-insensitive, wird getrimmt) |
+| `command` | string | `status` \| `metrics` \| `shutdown` \| `reboot` \| `run_batch` \| `get_devices` \| `set_devices` (case-insensitive, wird getrimmt) |
 | `username` | string | Für alle Kommandos außer `status` erforderlich (`DOMAIN\User` oder lokal). |
 | `password` | string | Passwort zu `username`. |
-| `ts` | number | **v6** Anti-Replay: Unix-Timestamp (Sekunden, UTC) beim Senden. Nur für `shutdown`/`reboot`/`run_batch` geprüft. |
+| `ts` | number | **v6** Anti-Replay: Unix-Timestamp (Sekunden, UTC) beim Senden. Nur für `shutdown`/`reboot`/`run_batch`/`set_devices` geprüft. |
 | `nonce` | string | **v6** Anti-Replay: frischer Zufallswert (1–64 Zeichen), pro Request eindeutig. Host lehnt bereits gesehene Nonces ab. |
 | `api_key` | string | **v10** Key, den die Inferenz-API auf einem überwachten Port erwartet (max. 128 Zeichen, nur druckbares ASCII). Der Host sendet ihn als `Authorization: Bearer <key>` bei allen Loopback-Probes (`/v1/models`, `/health`, `/props`, `/metrics`). Nur für `metrics` ausgewertet. |
-| *command-spezifisch* | — | `watch` (metrics), `script`/`timeout` (run_batch) — siehe unten. |
+| *command-spezifisch* | — | `watch` (metrics), `script`/`timeout` (run_batch), `devices`/`options` (set_devices) — siehe unten. |
 
 Schema: [`schema/request.json`](schema/request.json)
 
@@ -74,6 +75,11 @@ Jede Antwort enthält mindestens:
 | **v6** Brute-Force-Lockout aktiv | `{"status":"error","message":"Too many failed attempts. Try again in <n>s.","retry_after":<n>}` |
 | **v6** Replay/Zeitstempel abgelehnt | `{"status":"error","message":"Replay detected (nonce already used)"}` / `"Request timestamp out of range (>120s skew)"` / `"Missing replay protection (ts/nonce): update the Wake-on-LAN Manager client"` |
 | **v6** Host in öffentlichem Netzwerk (Gate aktiv) | `{"status":"error","message":"Blocked: host is connected to a public network (enable on the host with --allow-public on)","error":"network_untrusted"}` |
+| **v12** `get_devices`: keine Konfiguration dieses Benutzers | `{"status":"error","message":"No WOL Manager configuration found for this user on this host","error":"no_config"}` |
+| **v12** `get_devices`: Konfiguration nicht lesbar | `{"status":"error","message":"The WOL Manager configuration on this host could not be read","error":"config_unreadable"}` |
+| **v13** `set_devices`: Konfiguration nicht schreibbar | `{"status":"error","message":"The WOL Manager configuration on this host could not be written","error":"config_unwritable"}` |
+| **v13** `set_devices`: `devices` fehlt/leer | `{"status":"error","message":"No devices to merge","error":"no_devices"}` |
+| **v13** `set_devices`: zu viele Geräte | `{"status":"error","message":"Too many devices (max 200)","error":"too_many"}` |
 
 Schema: [`schema/response-error.json`](schema/response-error.json)
 
@@ -356,13 +362,106 @@ Schema: [`schema/response-metrics.json`](schema/response-metrics.json)
 
 Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 
+### 4.5 `get_devices` (mit Auth + Netzwerk-Gate, v12)
+
+Dient der Funktion **„Konfiguration von einem anderen Host laden“**: der
+fragende WOL Manager holt sich die Geräteliste des konfigurierten Benutzers
+und führt sie lokal zusammen (nichts wird auf dem Quell-Host verändert).
+
+```json
+→ {"command": "get_devices", "username": "u", "password": "p"}
+← {"status": "ok", "protocol": 12, "hostname": "WORKPC", "os": "windows",
+   "count": 2,
+   "devices": [
+     {"name": "Gaming-PC", "mac": "AA:BB:CC:DD:EE:FF", "ip": "192.168.2.40",
+      "username": "admin", "enabled": true, "shutdown_method": "host_service",
+      "rdp_auth_level": 1, "os": "windows", "os_confidence": "high",
+      "watch_processes": ["llama-server.exe:8080"]},
+     {"name": "NAS", "mac": "11:22:33:44:55:66", "ip": "192.168.2.9",
+      "enabled": false, "allow_batch": true,
+      "batches": [{"id": "b1-imp", "name": "Start sync",
+                   "script": "schtasks /run /tn NightlySync", "timeout": 60}]}
+   ]}
+```
+
+* **Auth + Netzwerk-Gate** wie `shutdown`/`reboot`/`run_batch`; **kein**
+  Anti-Replay (`ts`/`nonce` werden nicht verlangt). Audit-Log-Zeile
+  `GET_DEVICES user=... from ...`.
+* **Geheimnisse verlassen den Host nie:** pro Gerät werden `password`,
+  `api_key` und die interne `id` **nicht** übertragen (der Geräte-Master-Key
+  ist maschinenlokal — ein importiertes Passwort ließe sich auf dem Ziel-PC
+  ohnehin nicht entschlüsseln). Das Zielfeld `password` bleibt beim
+  Zusammenführen deshalb immer erhalten.
+* Öffentliche Felder pro Gerät: `name`, `mac` (beide Pflicht), optional `ip`,
+  `username`, `enabled`, `shutdown_method`, `rdp_auth_level`, `rustdesk_id`,
+  `os`, `os_confidence`, `watch_processes`, `batches` + `allow_batch`. Werte
+  werden wie im Export-Dateiformat begrenzt/bereinigt.
+* `count` = Anzahl der zurückgegebenen Geräte (hart auf **200** gedeckelt,
+  `GET_DEVICES_LIMIT`). `hostname`/`os`/`protocol` wie bei `metrics`.
+* Fehler: hat dieser Benutzer keine WOL-Manager-Konfiguration auf diesem
+  Host → `{"status":"error","error":"no_config", ...}`; nicht lesbar →
+  `error: "config_unreadable"`. Beide erfüllen nur `response-core`.
+
+Schema: [`schema/response-get_devices.json`](schema/response-get_devices.json)
+
+### 4.6 `set_devices` (mit Auth + Netzwerk-Gate + Anti-Replay, v13)
+
+Umgekehrte Richtung von `get_devices` — Funktion **„Geräte auf Hosts
+pushen“**: der sendende WOL Manager schickt seine Geräteliste (nur
+öffentliche Felder) zum Ziel, und **das Ziel** führt sie in seine eigene
+Konfiguration zusammen. Eigene Geräte-Passwörter, `api_key` und Logins des
+Ziels bleiben unberührt; Geräte, die nur dem Ziel bekannt sind, werden
+**niemals** gelöscht.
+
+```json
+→ {"command": "set_devices", "username": "u", "password": "p",
+   "ts": 1762224000, "nonce": "9c1f4b7e2a6d41f0",
+   "devices": [
+     {"name": "Gaming-PC", "mac": "AA:BB:CC:DD:EE:FF", "ip": "192.168.2.40",
+      "username": "admin", "enabled": true, "shutdown_method": "host_service",
+      "os": "windows", "os_confidence": "high",
+      "watch_processes": ["llama-server.exe:8080"]},
+     {"name": "NAS", "mac": "11:22:33:44:55:66", "ip": "192:168.2.9", ...}
+   ],
+   "options": {"include_batches": false, "include_platform_watch": true}}
+← {"status": "ok", "message": "set_devices accepted", "protocol": 13,
+   "hostname": "WORKPC", "os": "windows",
+   "new": 1, "updated": 1, "unchanged": 5, "invalid": 0}
+```
+
+* **Auth + Netzwerk-Gate** wie `get_devices`, zusätzlich **Anti-Replay**
+  (`ts`/`nonce`) — es ist eine Schreiboperation, darum dieselbe Härtung wie
+  bei `shutdown`/`reboot`/`run_batch`. Audit-Zeile
+  `SET_DEVICES user=... from ... entries=<n>`.
+* **Wiedererkennung vorhandener Geräte** (wie der Client-Merge): **MAC**
+  (normalisiert) → **IP** → **Name**. Treffer = Update der öffentlichen
+  Felder; kein Treffer = neues Gerät (das Ziel vergibt eine eigene `id`).
+* `options` (beides optional):
+  * `include_batches` (Default `false`): überträgt `batches` + `allow_batch`
+    der gesendeten Geräte mit.
+  * `include_platform_watch` (Default `true`): wenn `false`, bleiben
+    `os`/`os_confidence`/`watch_processes` des Ziels unberührt.
+* **Geheimnisse wandern nie über die Leitung:** `password`, `api_key` und
+  `id` in eingehenden Einträgen werden verworfen (das Request-Schema lehnt
+  sie ab). Leere `ip`/`username` überschreiben vorhandene Werte nicht.
+* Antwort-Zähler: `new`, `updated`, `unchanged`, `invalid` (Einträge ohne
+  `name`/`mac` oder mit übergrenzten Feldern — gezählt, nicht angewendet).
+  Maximal **200** Einträge pro Request (`SET_DEVICES_LIMIT`).
+* Der Schreibvorgang ist atomar (Temp-Datei + Umbenennen); andere Keys der
+  Ziel-Konfiguration bleiben erhalten.
+* Fehler (erfüllen nur `response-core`): `no_config`, `config_unreadable`,
+  `config_unwritable`, `no_devices`, `too_many`, `network_untrusted`. Ein
+  Host < v13 antwortet mit `Unknown command: set_devices`.
+
+Schema: [`schema/response-set_devices.json`](schema/response-set_devices.json)
+
 ## 5. Limits & Konstanten (Referenz)
 
 | Konstante | Wert | Quelle |
 |---|---|---|
 | `DEFAULT_PORT` | 8765 | beide Services |
-| `MAX_REQUEST_BYTES` | 65536 | beide |
-| `PROTOCOL_VERSION` | 10 | beide |
+| `MAX_REQUEST_BYTES` | 4194304 | beide |
+| `PROTOCOL_VERSION` | 13 | beide |
 | `WATCH_MAX_ENTRIES` | 8 | beide |
 | `WATCH_API_KEY_MAX_CHARS` | 128 | beide |
 | `WATCH_PORT_TIMEOUT_S` | 0.25 | beide |
@@ -375,7 +474,9 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 | `BATCH_TIMEOUT_DEFAULT` / MIN / MAX | 120 / 5 / 3600 | beide |
 | `MAX_BATCH_OUTPUT_CHARS` | 64000 | beide |
 | `GPU_CACHE_SECONDS` | 1.5 | beide |
-| `REPLAY_PROTECTED_COMMANDS` | shutdown, reboot, run_batch | beide |
+| `REPLAY_PROTECTED_COMMANDS` | shutdown, reboot, run_batch, set_devices | beide |
+| `GET_DEVICES_LIMIT` | 200 | beide |
+| `SET_DEVICES_LIMIT` | 200 | beide |
 | `REPLAY_MAX_SKEW_SECONDS` | 120 | beide |
 | `NONCE_TTL_SECONDS` | 300 | beide |
 | `NONCE_CACHE_MAX` | 4096 | beide |
@@ -387,8 +488,8 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 
 * **Kein TLS** — ausschließlich LAN-Vertrauen; Passwörter laufen im Klartext
   über die Leitung. Niemals über WAN exponieren.
-* Auth-Pflicht für `metrics`, `shutdown`, `reboot`, `run_batch`
-  (Windows: `LogonUserW`; Linux: PAM). `status` ist unauthentifiziert und
+* Auth-Pflicht für `metrics`, `shutdown`, `reboot`, `run_batch`,
+  `get_devices`, `set_devices` (Windows: `LogonUserW`; Linux: PAM). `status` ist unauthentifiziert und
   liefert nur die Erreichbarkeit — seit v8 zusätzlich die Plattform (`os`),
   was keine vertrauliche Information ist (ein ICMP-Ping verrät sie über das
   TTL ebenfalls) und Clients eine agentenlose Beschriftung im Netzwerk-Scan
@@ -401,16 +502,18 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
   exponentieller Lockout (60 s, verdoppelt, max. 1 h). Antwort enthält
   `retry_after` (siehe §3).
 * **Audit-Log (v6):** Auth-Fehler, Lockouts, Replay-Verwürfe sowie
-  akzeptierte `shutdown`/`reboot`/`run_batch`-Kommandos schreibt der Host
+  akzeptierte `shutdown`/`reboot`/`run_batch`/`set_devices`-Kommandos schreibt
+  der Host
   als `AUTH …`-Zeilen ins Service-Log (ohne Passwörter). `metrics` wird
   nicht protokolliert (Polling-Flut).
 * **Anti-Replay (v6):** `ts` + `nonce` auf den privilegierten Kommandos
-  (§4.3/§4.4). `require_replay` (service.json, Default `false`; CLI
+  (§4.3/§4.4; seit v13 auch `set_devices`, §4.6). `require_replay` (service.json, Default `false`; CLI
   `--require-replay` / `--replay-optional`) entscheidet, ob Requests ohne
   die Felder abgelehnt werden.
 * **Netzwerk-Profil-Gate (v6):** Auf einem öffentlich klassifizierten
   Netzwerk (Windows: NLM-Kategorie `Public`; Linux: alle aktiven
-  firewalld-Zonen `public`) sind `shutdown`/`reboot`/`run_batch`
+  firewalld-Zonen `public`) sind
+  `shutdown`/`reboot`/`run_batch`/`get_devices`/`set_devices`
   standardmäßig gesperrt (Antwort mit `error: "network_untrusted"`,
   Audit-Zeile `NETWORK-REJECT`); `status`/`metrics` bleiben verfügbar.
   Undetektierbare Profile sperren nie. Steuerung host-seitig:
@@ -440,6 +543,8 @@ Schema: [`schema/response-run_batch.json`](schema/response-run_batch.json)
 | 9 | `requests_active` pro Watch-Eintrag (Inferenz laeuft gerade — llama.cpp `requests_processing`+`requests_deferred`, JSON-Server `live.*`) | Inferenz-Badge in der Geraeliste nicht anzeigen |
 | 10 | `api_key` auf `metrics` — `Authorization: Bearer <key>` fuer alle Loopback-Probes der ueberwachten Ports (§4.2) | Feld weglassen; bei Servern mit API-Key bleibt `requests_active`/`model_metrics` unbeantwortbar (Bernstein-Badge) |
 | 11 | `model_states` pro Watch-Eintrag — Residency-Status jedes auf `GET /v1/models` gelisteten Modells (`loaded`/`sleeping`/`unloaded`), nur wenn ein gelistetes Modell nicht resident ist (§4.2) | Modell-Zeile bleibt leer, wenn der Server nur ein entladenes Modell listet (Verhalten wie bei v10) |
+| 12 | Kommando `get_devices` (§4.5) — auth- + netzwerk-gated; lädt die Geräteliste des Benutzers ohne `password`/`api_key`/`id` | `get_devices` nicht anbieten; antwortet der Host mit `Unknown command: get_devices`, ist er zu alt („Host Service aktualisieren“) |
+| 13 | Kommando `set_devices` (§4.6) — auth- + netzwerk-gated + Anti-Replay; führt die gesendete Geräteliste in der Konfiguration des Ziels zusammen (Zähler `new`/`updated`/`unchanged`/`invalid`, nie ein Loeschen) | `set_devices` nicht anbieten; antwortet der Host mit `Unknown command: set_devices`, ist er zu alt („Host Service aktualisieren“) |
 
 Regel: **Nur additive Änderungen.** Neue Felder müssen für ältere Clients
 ignorierbar sein. Neue Pflichtfelder oder Semantic-Änderungen ⇒ neue Major-

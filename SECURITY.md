@@ -3,7 +3,7 @@
 ## 📋 Dokumentinformationen
 
 - **Version:** 2.7.1
-- **Datum:** 2026-09-20
+- **Datum:** 2026-12-06
 - **Status:** alle kritischen Sicherheitsrisiken behoben
 - **Verantwortlicher:** GitHub Copilot (automatisierte Sicherheitsanalyse)
 
@@ -27,12 +27,14 @@ Mit Version 1.7.0 wird ein optionaler **WOL Host Service** eingeführt, der auf 
 
 ### Mitigations
 - **Authentifizierung:** Der Dienst validiert die übermittelten Windows-Anmeldedaten mit `LogonUserW` (interaktives Logon) **vor** der Ausführung (Linux: PAM). Ohne gültige Anmeldedaten wird kein Befehl ausgeführt.
-- **Befehls-Whitelist:** Akzeptiert werden nur `status`, `metrics`, `shutdown`, `reboot` und `run_batch`; unbekannte Kommandos werden abgelehnt. `run_batch` (Skriptausführung) ist zusätzlich pro Maschine per `--enable-batch` freizuschalten.
+- **Befehls-Whitelist:** Akzeptiert werden nur `status`, `metrics`, `shutdown`, `reboot`, `run_batch`, `get_devices` (Protokoll v12) und `set_devices` (v13); unbekannte Kommandos werden abgelehnt. `run_batch` (Skriptausführung) ist zusätzlich pro Maschine per `--enable-batch` freizuschalten.
+- **Geräteliste les- und schreibbar, aber ohne Geheimnisse:** `get_devices` liefert ausschließlich öffentliche Felder (Name, MAC, IP, Benutzer, Plattform, Watch-Einträge, Batches) — `password`, `api_key` und `id` werden serverseitig herausgefiltert (`_public_device()`), und die Schemas weisen sie zurück. `set_devices` schreibt nur diese öffentlichen Felder zurück; ein eingehendes `password`/`api_key`/`id` wird verworfen, das vorhandene Geheimnis des Zielgeräts bleibt unangetastet. Übertragen wird damit höchstens die *Existenz* eines Geräts an einen authentifizierten Gegenpunkt — ohne gültige Windows-Anmeldedaten des Ziels ist keines von beiden möglich.
 - **Brute-Force-Throttling:** Fehlgeschlagene Anmeldungen werden pro (Client-IP, Benutzer) gezählt; nach der Schwelle (Standard 5 in 15 Minuten) greift ein exponentieller Lockout (60 s, verdoppelt, max. 1 Stunde).
-- **Replay-Schutz:** Die privilegierten Kommandos (`shutdown`/`reboot`/`run_batch`) können einen Zeitstempel (`ts`) und eine einmalige `nonce` tragen; der Dienst lehnt zu weit entfernte Zeitstempel und bereits gesehene Nonces ab. Über `--require-replay` wird das Erzwingen aktiviert.
-- **Netzwerk-Profil-Gate:** Befindet sich der Host in einem öffentlich klassifizierten Netzwerk, sind die privilegierten Kommandos gesperrt (Fehler `network_untrusted`); `status`/`metrics` bleiben verfügbar. Der Override `--allow-public on` schaltet ihn pro Maschine frei.
+- **Replay-Schutz:** Die privilegierten Kommandos (`shutdown`/`reboot`/`run_batch` und seit v13 auch `set_devices`) können einen Zeitstempel (`ts`) und eine einmalige `nonce` tragen; der Dienst lehnt zu weit entfernte Zeitstempel und bereits gesehene Nonces ab. Über `--require-replay` wird das Erzwingen aktiviert — der Client sendet `ts`/`nonce` bei allen betroffenen Kommandos von sich aus.
+- **Netzwerk-Profil-Gate:** Befindet sich der Host in einem öffentlich klassifizierten Netzwerk, sind die privilegierten Kommandos gesperrt (Fehler `network_untrusted`); `status`/`metrics` bleiben verfügbar. Der Override `--allow-public on` schaltet ihn pro Maschine frei. `set_devices` gehört zu den gegateten Kommandos — die eigene Geräteliste darf über ein Hotel-WLAN nicht überschrieben werden.
+- **Geräteliste atomar und begrenzt:** `set_devices` akzeptiert höchstens `SET_DEVICES_LIMIT` (200) Einträge, schreibt über eine Temp-Datei + `os.replace()` (kein halbfertiges `config.json`) und erhält alle übrigen Konfigurationsschlüssel (Einstellungen, Zeitpläne, Sprache). Es werden **keine Geräte gelöscht** — Geräte, die nur auf dem Ziel existieren, bleiben stehen.
 - **Audit-Log:** Auth-Fehler, Lockouts, Replay-Verwürfe und akzeptierte privilegierte Kommandos werden als `AUTH …`-Zeilen protokolliert (ohne Passwörter).
-- **Request-Limit:** JSON-Anfragen sind auf 64 KB begrenzt (`MAX_REQUEST_BYTES`).
+- **Request-Limit:** JSON-Anfragen sind pro Kommandoklasse begrenzt — Standard 64 KB (`MAX_REQUEST_BYTES`), 16 KB für `metrics`, 128 KB für `run_batch` und 4 MiB (4 194 304 Bytes) für `set_devices` (v13, passend zum Limit von 200 Geräteobjekten).
 - **Status ohne Auth:** Das Kommando `status` erfordert keine Anmeldedaten (Erreichbarkeits-Probe) und liefert keinerlei Systemdaten.
 - **Bestätigung vor Ausführung:** Der Dienst antwortet erst, nachdem die Anmeldedaten geprüft wurden; die eigentliche Shutdown-Ausführung erfolgt anschließend.
 - **Service-Berechtigungen:** Der Dienst läuft als **LocalSystem** (Linux: root); die Firewall-Regel wird bei Installation/Deinstallation automatisch verwaltet und auf das lokale Subnetz beschränkt.

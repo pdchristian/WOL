@@ -6,7 +6,134 @@ import time
 import unittest
 from unittest import mock
 
-from wol_app.host_service_client import get_metrics, run_batch, send_host_command
+from wol_app.host_service_client import (
+    get_devices,
+    get_metrics,
+    run_batch,
+    send_host_command,
+    set_devices,
+)
+
+
+class TestGetDevices(unittest.TestCase):
+    """Facade mapping for the v12 get_devices command (no real socket)."""
+
+    def _patch(self, result):
+        return mock.patch("wol_app.host_service_client._request",
+                          return_value=result)
+
+    def test_ok_passthrough(self):
+        resp = {"status": "ok", "protocol": 12, "hostname": "H",
+                "os": "windows", "count": 1,
+                "devices": [{"name": "A", "mac": "AA:BB:CC:DD:EE:01"}]}
+        with self._patch((True, resp)):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertTrue(ok)
+        self.assertEqual(out, resp)
+
+    def test_network_untrusted_sentinel(self):
+        with self._patch((True, {"status": "error",
+                                 "error": "network_untrusted"})):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "network_untrusted")
+
+    def test_no_config_sentinel(self):
+        with self._patch((True, {"status": "error", "error": "no_config"})):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "no_config")
+
+    def test_unknown_command_maps_unsupported(self):
+        with self._patch((True, {"status": "error",
+                                 "message": "Unknown command: get_devices"})):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "unsupported")
+
+    def test_ok_without_devices_list_is_unsupported(self):
+        with self._patch((True, {"status": "ok", "message": "no key"})):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "unsupported")
+
+    def test_generic_error_message(self):
+        with self._patch((True, {"status": "error",
+                                 "message": "Authentication failed"})):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "Authentication failed")
+
+    def test_transport_error_passthrough(self):
+        with self._patch((False, "Connection timed out")):
+            ok, out = get_devices("1.2.3.4", "u", "p")
+        self.assertFalse(ok)
+        self.assertEqual(out, "Connection timed out")
+
+
+class TestSetDevices(unittest.TestCase):
+    """Facade mapping for the v13 set_devices command (no real socket)."""
+
+    DEVS = [{"name": "A", "mac": "AA:BB:CC:DD:EE:01"}]
+
+    def _patch(self, result):
+        return mock.patch("wol_app.host_service_client._request",
+                          return_value=result)
+
+    def test_ok_passthrough_with_counts(self):
+        resp = {"status": "ok", "message": "set_devices accepted",
+                "protocol": 13, "hostname": "H", "os": "windows",
+                "new": 1, "updated": 2, "unchanged": 3, "invalid": 0}
+        with self._patch((True, resp)):
+            ok, out = set_devices("1.2.3.4", "u", "p", self.DEVS)
+        self.assertTrue(ok)
+        self.assertEqual(out["new"], 1)
+        self.assertEqual(out["updated"], 2)
+
+    def test_payload_carries_devices_options_and_replay_fields(self):
+        with mock.patch("wol_app.host_service_client._request",
+                        return_value=(True, {"status": "ok"})) as req:
+            ok, _ = set_devices("1.2.3.4", "u", "p", self.DEVS,
+                                include_batches=True,
+                                include_platform_watch=False)
+        self.assertTrue(ok)
+        payload = req.call_args[0][1]
+        self.assertEqual(payload["command"], "set_devices")
+        self.assertEqual(payload["devices"], self.DEVS)
+        self.assertEqual(payload["options"], {"include_batches": True,
+                                              "include_platform_watch": False})
+        self.assertIn("ts", payload)
+        self.assertIn("nonce", payload)
+
+    def test_error_sentinels(self):
+        for sentinel in ("network_untrusted", "no_config",
+                         "config_unreadable", "config_unwritable",
+                         "no_devices", "too_many"):
+            with self._patch((True, {"status": "error",
+                                     "error": sentinel})):
+                ok, out = set_devices("1.2.3.4", "u", "p", self.DEVS)
+            self.assertFalse(ok)
+            self.assertEqual(out, sentinel)
+
+    def test_unknown_command_maps_unsupported(self):
+        with self._patch((True, {"status": "error",
+                                 "message": "Unknown command: set_devices"})):
+            ok, out = set_devices("1.2.3.4", "u", "p", self.DEVS)
+        self.assertFalse(ok)
+        self.assertEqual(out, "unsupported")
+
+    def test_generic_error_message(self):
+        with self._patch((True, {"status": "error",
+                                 "message": "Authentication failed"})):
+            ok, out = set_devices("1.2.3.4", "u", "p", self.DEVS)
+        self.assertFalse(ok)
+        self.assertEqual(out, "Authentication failed")
+
+    def test_transport_error_passthrough(self):
+        with self._patch((False, "Connection timed out")):
+            ok, out = set_devices("1.2.3.4", "u", "p", self.DEVS)
+        self.assertFalse(ok)
+        self.assertEqual(out, "Connection timed out")
 
 
 def _fake_socket_responding(response_payload: dict):

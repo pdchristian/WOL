@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Wake-on-LAN – Konfiguration pushen · Bekannte Hosts (Prototyp)</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --surface: #1a1d24;
+    --surface-hover: #232733;
+    --border: #2c303a;
+    --text: #e6e8ee;
+    --text-dim: #9aa0ab;
+    --text-faint: #6b7280;
+    --accent: #00b8a9;
+    --accent-dark: #006b63;
+    --online: #22c55e;
+    --offline: #ef4444;
+    --unknown: #f59e0b;
+    --danger: #e0485a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", sans-serif; }
+  body { background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+
+  /* ===== Sidebar (Miniatur) ===== */
+  .sidebar {
+    width: 210px; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 20px 12px; flex-shrink: 0;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin-bottom: 24px; }
+  .logo .mark {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 17px; color: #fff;
+  }
+  .logo span { font-weight: 600; font-size: 15px; letter-spacing: .3px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+    border-radius: 10px; color: var(--text-dim); font-size: 14px; margin-bottom: 4px; cursor: pointer;
+    border: none; background: none; text-align: left; width: 100%;
+  }
+  .nav-item:hover { background: var(--surface-hover); color: var(--text); }
+  .nav-item.active { background: rgba(0,184,169,.14); color: var(--accent); font-weight: 600; }
+  .nav-item .emoji { font-size: 16px; width: 20px; }
+
+  /* ===== Main ===== */
+  .main { flex: 1; overflow: auto; padding: 28px 36px; }
+  h1.page { font-size: 22px; font-weight: 600; }
+  .page-sub { color: var(--text-dim); font-size: 13px; margin-top: 4px; margin-bottom: 22px; }
+  h2.section { font-size: 15px; font-weight: 600; margin: 18px 0 12px; }
+
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 16px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    transition: background .15s, transform .1s;
+  }
+  .btn:hover { background: var(--surface-hover); transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); color: #032019; border: none; }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+
+  .toolbar { display: flex; gap: 10px; margin-bottom: 16px; align-items: center; }
+  .toolbar .spacer { flex: 1; }
+  .search {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; color: var(--text-dim); font-size: 14px;
+    display: flex; align-items: center; gap: 8px; min-width: 240px;
+  }
+  .search input { background: none; border: none; color: var(--text); outline: none; flex: 1; font-size: 14px; }
+  .badge-new {
+    font-size: 10px; font-weight: 700; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 999px; padding: 1px 7px; margin-left: 6px;
+    vertical-align: 1px;
+  }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden;
+  }
+  .dev-row {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 14px;
+  }
+  .dev-row:last-child { border-bottom: none; }
+  .dev-row .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--online); box-shadow: 0 0 8px var(--online); }
+  .dev-row .nm { font-weight: 600; }
+  .dev-row .meta { color: var(--text-dim); font-size: 12px; }
+  .dev-row .fill { flex: 1; }
+
+  /* ===== Overlay / Modal ===== */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(8,10,14,.66); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    width: 760px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px 26px; animation: fade .18s ease;
+  }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 6px; }
+  .modal h2 { font-size: 20px; font-weight: 600; }
+  .modal .step-sub { color: var(--text-dim); font-size: 13px; margin-bottom: 18px; }
+  .modal-close {
+    background: none; border: none; color: var(--text-dim); font-size: 18px;
+    cursor: pointer; padding: 4px 8px; border-radius: 8px;
+  }
+  .modal-close:hover { background: var(--surface-hover); color: var(--text); }
+
+  /* Schritt-Leiste */
+  .steps { display: flex; gap: 0; margin-bottom: 18px; }
+  .steps .st {
+    flex: 1; text-align: center; font-size: 11px; font-weight: 600; color: var(--text-dim);
+    padding: 7px 0; border-bottom: 2px solid var(--border);
+  }
+  .steps .st.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .steps .st.done { color: var(--text); border-bottom-color: var(--accent); }
+
+  /* Tabs "Bekanntes Gerät" / "Manuell" */
+  .tabs {
+    display: inline-flex; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; margin-bottom: 14px; gap: 3px;
+  }
+  .tabs button {
+    border: none; background: none; color: var(--text-dim); font-size: 13px; font-weight: 600;
+    padding: 7px 16px; border-radius: 8px; cursor: pointer;
+  }
+  .tabs button.on { background: var(--surface-hover); color: var(--text); }
+  .tabs button.on.accent { background: rgba(0,184,169,.16); color: var(--accent); }
+
+  /* Geräteselection */
+  .pick-search {
+    display: flex; align-items: center; gap: 8px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px;
+  }
+  .pick-search input { background: none; border: none; outline: none; color: var(--text); flex: 1; font-size: 13px; }
+  .pick-list {
+    max-height: 210px; overflow: auto; border: 1px solid var(--border);
+    border-radius: 12px; background: var(--bg); margin-bottom: 12px;
+  }
+  .pick {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px;
+  }
+  .pick:last-child { border-bottom: none; }
+  .pick:hover { background: var(--surface-hover); }
+  .pick.sel { background: rgba(0,184,169,.12); box-shadow: inset 3px 0 0 var(--accent); }
+  .pick .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .pick .dot.online { background: var(--online); box-shadow: 0 0 6px var(--online); }
+  .pick .dot.offline { background: var(--offline); }
+  .pick .dot.unknown { background: var(--unknown); }
+  .pick .nm { font-weight: 600; }
+  .pick .meta { color: var(--text-dim); font-size: 12px; margin-top: 2px; }
+  .pick .fill { flex: 1; }
+  .pick .who {
+    font-size: 11px; color: var(--text-dim); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; white-space: nowrap;
+  }
+  .pick .who.ok { color: var(--accent); border-color: rgba(0,184,169,.5); }
+  .pick .who.warn { color: var(--unknown); border-color: rgba(245,158,11,.45); }
+  .pick.self { opacity: .5; cursor: default; }
+  .pick.self:hover { background: none; }
+  .pick .selftag {
+    font-size: 10px; font-weight: 700; color: var(--text-faint);
+    border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px;
+  }
+  .pick-count { color: var(--text-faint); font-size: 11px; margin: -6px 0 10px; }
+  .pick input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
+  .pick.checked { background: rgba(0,184,169,.07); }
+  .pw-inline {
+    margin-top: 7px; width: 260px; max-width: 100%;
+    background: var(--surface); border: 1px solid rgba(245,158,11,.5);
+    border-radius: 8px; padding: 6px 10px; color: var(--text); font-size: 12px; outline: none;
+  }
+  .pw-inline::placeholder { color: var(--text-faint); }
+  .tgt-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+  .tgt-chip {
+    display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--bg); border-radius: 999px;
+    padding: 6px 12px; cursor: pointer; color: var(--text-dim);
+  }
+  .tgt-chip.on { border-color: rgba(0,184,169,.55); background: rgba(0,184,169,.12); color: var(--accent); }
+  .tgt-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--unknown); }
+  .tgt-chip .dot.online { background: var(--online); box-shadow: 0 0 5px var(--online); }
+  .tgt-chip .dot.offline { background: var(--offline); }
+  .tgt-chip .x { color: var(--text-faint); font-weight: 700; cursor: pointer; margin-left: 4px; }
+  .tgt-chip .x:hover { color: var(--danger); }
+  .dir-note { color: var(--text-dim); font-size: 12px; font-weight: 600; margin-bottom: 14px; }
+  .result-line .fill { flex: 1; }
+
+  /* Formular */
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; }
+  .field input[type=text], .field input[type=password] {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: 14px; outline: none;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field input.prefilled { border-color: rgba(0,184,169,.55); background: rgba(0,184,169,.05); }
+  .field .hint { color: var(--text-dim); font-size: 12px; margin-top: 5px; line-height: 1.5; }
+  .field.two { display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .field.two2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+
+  .pwbox { position: relative; }
+  .pwbox .locktag {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    font-size: 11px; color: var(--accent); white-space: nowrap;
+  }
+
+  /* Übernahme-Hinweis */
+  .takeover {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: rgba(0,184,169,.08); border: 1px solid rgba(0,184,169,.35);
+    border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px;
+  }
+  .takeover .chg { color: var(--text-dim); text-decoration: underline; cursor: pointer; font-size: 12px; }
+
+  /* Banner */
+  .banner {
+    display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px;
+    font-size: 13px; line-height: 1.5; margin-bottom: 16px;
+  }
+  .banner .ic { flex-shrink: 0; }
+  .banner.info { background: rgba(0,184,169,.08); border: 1px solid rgba(0,184,169,.35); color: var(--text); }
+  .banner.warn { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.4); color: var(--text); }
+  .banner.err  { background: rgba(224,72,90,.10); border: 1px solid rgba(224,72,90,.45); }
+
+  /* Host-Kopf Schritt 2 */
+  .host-head {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; margin-bottom: 16px; font-size: 13px;
+  }
+  .host-head .ok { color: var(--online); font-weight: 700; }
+  .host-head .fill { flex: 1; }
+  .host-head .dir { color: var(--accent); font-weight: 700; }
+
+  .chips { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px; font-weight: 600; border-radius: 999px; padding: 4px 12px;
+    border: 1px solid var(--border); background: var(--bg);
+  }
+  .chip.new { color: var(--accent); border-color: rgba(0,184,169,.5); }
+  .chip.upd { color: var(--unknown); border-color: rgba(245,158,11,.5); }
+  .chip.same { color: var(--text-dim); }
+  .chip.lock { color: var(--text-dim); }
+
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 600;
+    color: var(--text-dim); border-bottom: 1px solid var(--border); text-transform: uppercase; letter-spacing: .5px;
+  }
+  tbody td { padding: 11px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.unchanged td { color: var(--text-dim); }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 2px 9px; }
+  .tag.neu { background: rgba(0,184,169,.14); color: var(--accent); }
+  .tag.upd { background: rgba(245,158,11,.14); color: var(--unknown); }
+  .tag.same { background: rgba(154,160,171,.12); color: var(--text-dim); }
+  .tag.keep { background: rgba(154,160,171,.12); color: var(--text-dim); }
+  td .sub { color: var(--text-dim); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+  td .pw { color: var(--accent); font-size: 12px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+  .opt {
+    display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
+    background: var(--bg); font-size: 13px; cursor: pointer;
+  }
+  .opt .t { font-weight: 600; }
+  .opt .d { color: var(--text-dim); font-size: 12px; margin-top: 2px; line-height: 1.45; }
+
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; align-items: center; }
+  .actions .sum { margin-right: auto; color: var(--text-dim); font-size: 12px; }
+
+  .result-line { display: flex; gap: 12px; align-items: center; padding: 10px 0; font-size: 14px; border-bottom: 1px solid var(--border); }
+  .result-line:last-child { border-bottom: none; }
+  .result-line .big { font-size: 20px; font-weight: 700; width: 44px; text-align: center; }
+  .result-line .big.n { color: var(--accent); }
+  .result-line .big.u { color: var(--unknown); }
+  .result-line .big.s { color: var(--text-dim); }
+
+  .note { color: var(--text-dim); font-size: 12px; margin-top: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<!-- ============ Sidebar ============ -->
+<div class="sidebar">
+  <div class="logo"><div class="mark">W</div><span>Wake-on-LAN</span></div>
+  <button class="nav-item"><span class="emoji">🖥️</span> Geräte</button>
+  <button class="nav-item"><span class="emoji">📊</span> Dashboard</button>
+  <button class="nav-item active"><span class="emoji">🛠️</span> Verwalten</button>
+  <button class="nav-item"><span class="emoji">🕒</span> Zeitplan</button>
+  <button class="nav-item"><span class="emoji">📄</span> Protokoll</button>
+  <button class="nav-item"><span class="emoji">⚙️</span> Einstellungen</button>
+</div>
+
+<!-- ============ Verwalten (Ausschnitt) ============ -->
+<div class="main">
+  <h1 class="page">Verwalten</h1>
+  <div class="page-sub">Geräte-Verwaltung &amp; Netzwerk-Scan</div>
+
+  <h2 class="section">Geräte-Verwaltung</h2>
+  <div class="toolbar">
+    <button class="btn primary">+ Gerät hinzufügen</button>
+    <button class="btn" onclick="openLoad()" title="Konfiguration von einem anderen Host laden">Laden</button>
+    <button class="btn" id="pushBtn" onclick="openOv()" title="Eigene Konfiguration auf einen oder mehrere Hosts übertragen">Push<span class="badge-new">NEU</span></button>
+    <button class="btn">Importieren</button>
+    <button class="btn">Exportieren</button>
+    <div class="spacer"></div>
+    <div class="search"><span>🔍</span><input placeholder="Geräte durchsuchen …"></div>
+  </div>
+
+  <div class="panel">
+    <div class="dev-row">
+      <span class="dot"></span>
+      <div><div class="nm">Blade-18</div><div class="meta">Blade-18.fritz.box · online</div></div>
+      <div class="fill"></div><span style="color:var(--text-dim)">✏️</span>
+    </div>
+    <div class="dev-row">
+      <span class="dot"></span>
+      <div><div class="nm">A4-H20</div><div class="meta">192.168.2.50 · online</div></div>
+      <div class="fill"></div><span style="color:var(--text-dim)">✏️</span>
+    </div>
+    <div class="dev-row">
+      <span class="dot" style="background:var(--unknown); box-shadow:none"></span>
+      <div><div class="nm">X15</div><div class="meta">x15.fritz.box · Status unbekannt</div></div>
+      <div class="fill"></div><span style="color:var(--text-dim)">✏️</span>
+    </div>
+  </div>
+
+  <p class="note">
+    <b>Ablauf zum Ausprobieren:</b> „Push“ → Geräte mit <b>Haken</b> auswählen (mehrere Ziele gleichzeitig) →
+    „Weiter zur Vorschau“ → <b>pro Ziel</b> ansehen, was passiert → „Alle Ziele pushen“.<br>
+    Gegenstück zu „Laden“: Hier fließt die Konfiguration <b>von diesem PC weg</b>. Auf jedem Ziel wird
+    zusammengeführt — <b>es wird nichts gelöscht</b>, und Passwörter werden nie übertragen.
+  </p>
+</div>
+
+<!-- ============ Dialog „Auf Host pushen“ ============ -->
+<div class="overlay open" id="ov">
+  <div class="modal">
+
+    <!-- ── Schritt 1: Ziel wählen ── -->
+    <div id="step1">
+      <div class="steps">
+        <div class="st on">1 · Ziele wählen</div>
+        <div class="st">2 · Vorschau</div>
+        <div class="st">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2>Konfiguration pushen</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+      <div class="step-sub">Eigene Geräteliste auf <b>einen oder mehrere</b> andere PCs übertragen. Am schnellsten über <b>bekannte Geräte</b> — Host, Benutzer und Passwort sind schon gespeichert, einfach anhaken.</div>
+
+      <div class="banner info">
+        <span class="ic">🔒</span>
+        <span>Übertragen wird Ihre <b>Geräteliste</b> (Namen, MAC, IP, Plattform …). <b>Passwörter und API-Keys werden niemals mitgeschickt</b> — das Ziel behält seine vorhandenen Passwörter, neu angelegte Geräte haben dort zunächst keines. Auf dem Ziel wird <b>zusammengeführt</b>: Es wird nichts gelöscht.</span>
+      </div>
+
+      <div class="banner warn" id="targetNeedsSvc">
+        <span class="ic">📡</span>
+        <span>Auf dem Ziel-PC muss der <b>WOL Host Service</b> laufen (Protokoll v13 oder neuer), damit er die Konfiguration annehmen kann.</span>
+      </div>
+
+      <div class="tabs">
+        <button id="tabDev" class="on accent" onclick="setTab('dev')">Bekannte Geräte</button>
+        <button id="tabMan" onclick="setTab('man')">Manuell</button>
+      </div>
+
+      <!-- Modus: bekanntes Gerät -->
+      <div id="devMode">
+        <div class="pick-search">
+          <span>🔍</span><input id="pickFilter" placeholder="Bekannte Geräte filtern …" oninput="renderPicks()">
+          <span style="color:var(--text-faint); font-size:11px">7 Geräte</span>
+        </div>
+        <div class="pick-list" id="pickList"></div>
+        <div class="pick-count">Geräte anhaken — mehrere Ziele gleichzeitig möglich · ohne gespeichertes Passwort: Feld unter dem Gerät ausfüllen · dieser PC ist die Quelle und kann kein Ziel sein</div>
+      </div>
+
+      <!-- Modus: manuelles Ziel hinzufügen -->
+      <div id="manMode" style="display:none">
+        <div class="field two">
+          <div>
+            <label>Ziel-Host / IP-Adresse</label>
+            <input type="text" id="mHost" placeholder="hostname oder IP, z. B. 192.168.2.20">
+          </div>
+          <div>
+            <label>Port</label>
+            <input type="text" id="mPort" value="8765">
+          </div>
+        </div>
+        <div class="field two2">
+          <div>
+            <label>Benutzername</label>
+            <input type="text" id="mUser" placeholder="PC2\alice oder alice">
+          </div>
+          <div>
+            <label>Passwort</label>
+            <input type="password" id="mPw" placeholder="Anmeldung am anderen PC">
+          </div>
+        </div>
+        <div class="actions" style="margin-top:0; margin-bottom:12px">
+          <button class="btn" onclick="addManual()">+ Ziel hinzufügen</button>
+        </div>
+        <div class="tgt-bar" id="manList" style="margin-bottom:12px"></div>
+        <div class="field">
+          <div class="hint">Manuell ergänzte Ziele erscheinen <b>angehackt in der Geräteliste</b> und werden zusammen mit den bekannten Geräten gepusht. Die Konfiguration wird in die Datei des <b>angemeldeten Benutzers auf dem Ziel-PC</b> zusammengeführt.</div>
+        </div>
+      </div>
+
+      <div id="errBox" style="display:none" class="banner err">
+        <span class="ic">⚠️</span>
+        <span id="errText"></span>
+      </div>
+
+      <div class="actions">
+        <span class="sum" id="selSum">keine Ziele ausgewählt</span>
+        <button class="btn" onclick="closeOv()">Abbrechen</button>
+        <button class="btn primary" onclick="goStep2()">Weiter zur Vorschau</button>
+      </div>
+    </div>
+
+    <!-- ── Schritt 2: Vorschau auf dem Ziel ── -->
+    <div id="step2" style="display:none">
+      <div class="steps">
+        <div class="st done">1 · Ziele wählen</div>
+        <div class="st on">2 · Vorschau</div>
+        <div class="st">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2>Konfiguration pushen</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+
+      <div class="tgt-bar" id="tgtBar"></div>
+      <div class="dir-note">dieser PC → <span id="dirTargets"></span></div>
+
+      <div class="banner info">
+        <span class="ic">🔑</span>
+        <span>Geräte werden über die <b>MAC-Adresse</b> erkannt (Fallback: IP, dann Name). Geräte, die es auf dem Ziel noch nicht gibt, werden dort <b>hinzugefügt</b> — Geräte, die nur dort existieren, <b>bleiben erhalten</b>. Nichts wird gelöscht. Passwörter auf dem Ziel bleiben unverändert.</span>
+      </div>
+
+      <div class="chips" id="pvChips"></div>
+
+      <div class="panel" style="margin-bottom:16px" id="pvPanel">
+        <table>
+          <thead>
+            <tr><th style="width:34px"></th><th>Gerät</th><th>Änderungen auf dem Ziel</th><th style="width:120px">Aktion</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>A4-H20</b><div class="sub">192.168.2.50 · MAC 60-…-31-29 (identisch)</div></td>
+              <td><div class="sub">Watch-Prozesse: „explorer.exe“ → „explorer.exe, code.exe“</div><div class="pw">🔒 Passwort auf dem Ziel bleibt unverändert</div></td>
+              <td><span class="tag upd">AKTUALISIERT</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>X15</b><div class="sub">x15.fritz.box · MAC 1C-…-3A (identisch)</div></td>
+              <td><div class="sub">Name: „Gaming-PC“ → „X15“ · IP: 192.168.2.72 → x15.fritz.box</div><div class="pw">🔒 Passwort auf dem Ziel bleibt unverändert</div></td>
+              <td><span class="tag upd">AKTUALISIERT</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Build-NAS</b><div class="sub">192.168.2.21 · MAC 00-11-32-…</div></td>
+              <td><div class="sub">Existiert auf dem Ziel noch nicht</div><div class="pw">Dort ohne Passwort angelegt — auf dem Ziel danach ergänzbar</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Mini-Server</b><div class="sub">192.168.2.61 · MAC 4C-…-9E</div></td>
+              <td><div class="sub">Existiert auf dem Ziel noch nicht</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox" checked></td>
+              <td><b>Server-Rack</b><div class="sub">192.168.2.55 · MAC B2-…-07</div></td>
+              <td><div class="sub">Existiert auf dem Ziel noch nicht</div></td>
+              <td><span class="tag neu">NEU</span></td>
+            </tr>
+            <tr class="unchanged">
+              <td><input type="checkbox" checked disabled></td>
+              <td><b>MACBOOKPRO</b><div class="sub">192.168.2.51</div></td>
+              <td><div class="sub">Keine Unterschiede</div></td>
+              <td><span class="tag same">UNVERÄNDERT</span></td>
+            </tr>
+            <tr class="unchanged">
+              <td><input type="checkbox" checked disabled></td>
+              <td><b>DVD-Player</b><div class="sub">192.168.2.80 · nur auf dem Ziel vorhanden</div></td>
+              <td><div class="sub">Nur im Ziel bekannt — wird nicht angefasst</div></td>
+              <td><span class="tag keep">BLEIBT</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <label class="opt"><input type="checkbox"><span><span class="t">Batch-Skripte mit pushen</span><div class="d">Automatisierungsskripte und deren Einstellungen auf das Ziel übertragen.</div></span></label>
+      <label class="opt"><input type="checkbox" checked><span><span class="t">Plattform &amp; beobachtete Dienste pushen</span><div class="d">Betriebssystem-Erkennung und Watch-Prozesse auf dem Ziel aktualisieren.</div></span></label>
+
+      <div class="actions">
+        <span class="sum" id="pvSum"></span>
+        <button class="btn" onclick="show(1)">Zurück</button>
+        <button class="btn primary" id="pushBtn2" onclick="pushAll()">Jetzt pushen</button>
+      </div>
+    </div>
+
+    <!-- ── Schritt 3: Ergebnis ── -->
+    <div id="step3" style="display:none">
+      <div class="steps">
+        <div class="st done">1 · Ziele wählen</div>
+        <div class="st done">2 · Vorschau</div>
+        <div class="st on">3 · Ergebnis</div>
+      </div>
+      <div class="modal-head">
+        <h2 id="doneTitle">Konfiguration gepusht</h2>
+        <button class="modal-close" onclick="closeOv()">✕</button>
+      </div>
+      <div id="resultBox"></div>
+      <div class="note">Die Konfiguration auf dem Ziel-PC wurde sofort gespeichert. Öffnen Sie dort den WOL Manager,
+        um die übernommenen Geräte zu sehen — dortige Passwörter und lokale Änderungen anderer Geräte bleiben erhalten.</div>
+      <div class="actions">
+        <span class="sum" id="doneSum">5 Geräte auf dem Ziel geändert</span>
+        <button class="btn primary" onclick="closeOv()">Schließen</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Demo-Daten: die bekannte Geräteliste, wie sie lokal gespeichert ist ──
+const devices = [
+  { name:"Blade-18",       ip:"Blade-18.fritz.box",       user:"cp", pw:true,  status:"online",  self:false },
+  { name:"A4-H20",         ip:"192.168.2.50",             user:"cp", pw:true,  status:"online",  self:false },
+  { name:"X15",            ip:"x15.fritz.box",            user:"cp", pw:true,  status:"unknown", self:false },
+  { name:"ubuntu-mercury", ip:"ubuntu-mercury.fritz.box", user:"cp", pw:true,  status:"offline", self:false },
+  { name:"MACBOOKPRO",     ip:"192.168.2.51",             user:"cp", pw:true,  status:"unknown", self:false },
+  { name:"A4-TV",          ip:"a4-tv.lan",                user:"cp", pw:false, status:"offline", self:false },
+  { name:"Fractal",        ip:"192.168.2.62",             user:"cp", pw:true,  status:"online",  self:true  },
+];
+let sel = [];        // ausgewählte Ziel-Geräte (Objekt-Referenzen)
+let tab = "dev";
+let targets = [];    // Schritt 2/3: aufgeschlüsselte Ziele
+let cur = 0;
+
+function hasPw(d)    { return d.pw || d.enteredPw; }
+function showErr(msg){ document.getElementById("errText").textContent = msg; document.getElementById("errBox").style.display = "flex"; }
+function hideErr()   { document.getElementById("errBox").style.display = "none"; }
+
+function renderPicks() {
+  const f = (document.getElementById("pickFilter").value || "").toLowerCase();
+  const list = document.getElementById("pickList");
+  list.innerHTML = "";
+  devices.forEach((d) => {
+    if (f && !(d.name.toLowerCase().includes(f) || d.ip.toLowerCase().includes(f))) return;
+    const on = sel.includes(d);
+    const el = document.createElement("div");
+    el.className = "pick" + (on ? " checked" : "") + (d.self ? " self" : "");
+    let who;
+    if (d.self)           who = `<span class="selftag">dieser PC</span>`;
+    else if (d.pw)        who = `<span class="who ok">👤 ${d.user} · 🔑 gespeichert</span>`;
+    else if (d.enteredPw) who = `<span class="who ok">👤 ${d.user} · 🔑 eingegeben</span>`;
+    else                  who = `<span class="who warn">👤 ${d.user} · kein Passwort</span>`;
+    const inline = (on && !d.pw)
+      ? `<input class="pw-inline" type="password" placeholder="Passwort für Anmeldung auf ${d.name} nötig">` : "";
+    el.innerHTML = `<input type="checkbox" ${on ? "checked" : ""} ${d.self ? "disabled" : ""}>
+      <span class="dot ${d.status}"></span>
+      <div><div class="nm">${d.name}</div><div class="meta">${d.ip}</div>${inline}</div>
+      <div class="fill"></div>${who}`;
+    if (!d.self) el.onclick = (ev) => {
+      if (ev.target.classList.contains("pw-inline")) return;
+      toggleSel(d);
+    };
+    const inp = el.querySelector(".pw-inline");
+    if (inp) inp.onchange = () => { d.enteredPw = inp.value.trim(); renderPicks(); };
+    list.appendChild(el);
+  });
+  updateSum();
+}
+
+function toggleSel(d) {
+  if (sel.includes(d)) sel = sel.filter(x => x !== d);
+  else sel.push(d);
+  renderPicks();
+}
+
+function updateSum() {
+  const s = document.getElementById("selSum");
+  if (!s) return;
+  if (sel.length === 0) { s.textContent = "keine Ziele ausgewählt"; return; }
+  const missing = sel.filter(d => !hasPw(d)).map(d => d.name);
+  s.textContent = sel.length + (sel.length === 1 ? " Ziel ausgewählt" : " Ziele ausgewählt")
+    + (missing.length ? ` · Passwort fehlt: ${missing.join(", ")}` : "");
+}
+
+// ── manuelle Ziele (Reiter „Manuell“) ──
+function addManual() {
+  const host = document.getElementById("mHost").value.trim();
+  const user = document.getElementById("mUser").value.trim();
+  const pw   = document.getElementById("mPw").value;
+  if (!host || !user || !pw) { showErr("Bitte Host, Benutzer und Passwort für das manuelle Ziel ausfüllen."); return; }
+  hideErr();
+  const d = { name: host, ip: host, user, pw: true, status: "unknown", self: false, man: true };
+  devices.push(d);
+  sel.push(d);
+  ["mHost", "mUser", "mPw"].forEach(id => document.getElementById(id).value = "");
+  renderPicks(); renderMan();
+}
+
+function removeManual(d) {
+  const i = devices.indexOf(d);
+  if (i >= 0) devices.splice(i, 1);
+  sel = sel.filter(x => x !== d);
+  renderPicks(); renderMan();
+}
+
+function renderMan() {
+  const box = document.getElementById("manList");
+  box.innerHTML = "";
+  devices.filter(d => d.man).forEach(d => {
+    const c = document.createElement("span");
+    c.className = "tgt-chip on";
+    c.innerHTML = `👤 ${d.user} · <b>${d.name}</b><span class="x" title="entfernen">×</span>`;
+    c.querySelector(".x").onclick = () => removeManual(d);
+    box.appendChild(c);
+  });
+}
+
+function setTab(t) {
+  tab = t;
+  document.getElementById("tabDev").className = t === "dev" ? "on accent" : "";
+  document.getElementById("tabMan").className = t === "man" ? "on accent" : "";
+  document.getElementById("devMode").style.display = t === "dev" ? "block" : "none";
+  document.getElementById("manMode").style.display = t === "man" ? "block" : "none";
+}
+
+// ── Navigation ──
+function openOv()   { document.getElementById("ov").classList.add("open"); show(1); }
+function closeOv() { document.getElementById("ov").classList.remove("open"); }
+function openLoad(){ location.href = "Laden_Bekannte_Hosts_Prototyp.html"; }
+function show(n)   { [1,2,3].forEach(i => document.getElementById("step"+i).style.display = i===n ? "block" : "none"); }
+
+// ── Schritt 1 → 2: alle gehakten Ziele prüfen ──
+function goStep2() {
+  hideErr();
+  if (sel.length === 0) { showErr("Bitte mindestens ein Ziel auswählen (Geräte anhaken)."); return; }
+  const missing = sel.filter(d => !hasPw(d)).map(d => d.name);
+  if (missing.length) {
+    showErr(`Für „${missing.join("“, „")}“ ist kein Passwort gespeichert — bitte das orangene Feld unter dem Gerät ausfüllen.`);
+    return;
+  }
+  targets = sel.map((d, i) => ({ name:d.name, host:d.ip, user:d.user, dot:d.status, seed:i }));
+  cur = 0;
+  document.getElementById("dirTargets").textContent = targets.map(t => t.name).join(" · ");
+  renderTgtBar();
+  renderPreview();
+  show(2);
+}
+
+// ── Demo-Vorschau: jeder Ziel-PC hat einen anderen Bestand ──
+const UPD_ROWS = [
+  { nm:"A4-H20", meta:"192.168.2.50 · MAC 60-…-31-29 (identisch)", sub:"Watch-Prozesse: „explorer.exe“ → „explorer.exe, code.exe“", pw:"🔒 Passwort auf dem Ziel bleibt unverändert" },
+  { nm:"X15", meta:"x15.fritz.box · MAC 1C-…-3A (identisch)", sub:"Name: „Gaming-PC“ → „X15“ · IP: 192.168.2.72 → x15.fritz.box", pw:"🔒 Passwort auf dem Ziel bleibt unverändert" },
+];
+const NEW_ROWS = [
+  { nm:"Build-NAS", meta:"192.168.2.21 · MAC 00-11-32-…", sub:"Existiert auf dem Ziel noch nicht", pw:"Dort ohne Passwort angelegt — auf dem Ziel danach ergänzbar" },
+  { nm:"Mini-Server", meta:"192.168.2.61 · MAC 4C-…-9E", sub:"Existiert auf dem Ziel noch nicht", pw:"" },
+  { nm:"Server-Rack", meta:"192.168.2.55 · MAC B2-…-07", sub:"Existiert auf dem Ziel noch nicht", pw:"" },
+];
+const SAME_ROW = { nm:"MACBOOKPRO", meta:"192.168.2.51", sub:"Keine Unterschiede", pw:"" };
+const KEEP_ROW = { nm:"DVD-Player", meta:"192.168.2.80 · nur auf dem Ziel vorhanden", sub:"Nur im Ziel bekannt — wird nicht angefasst", pw:"" };
+const PREVIEW_PLAN = [ { new:3, upd:2, same:1 }, { new:4, upd:1, same:0 }, { new:2, upd:0, same:1 }, { new:5, upd:1, same:0 } ];
+
+function preview(t) {
+  const plan = PREVIEW_PLAN[t.seed % PREVIEW_PLAN.length];
+  const rows = [];
+  for (let i = 0; i < plan.upd;  i++) rows.push({ ...UPD_ROWS[i % UPD_ROWS.length], act:"upd" });
+  for (let i = 0; i < plan.new;  i++) rows.push({ ...NEW_ROWS[i % NEW_ROWS.length], act:"neu" });
+  for (let i = 0; i < plan.same; i++) rows.push({ ...SAME_ROW, act:"same" });
+  rows.push({ ...KEEP_ROW, act:"keep" });
+  return { rows, plan };
+}
+
+function renderTgtBar() {
+  const bar = document.getElementById("tgtBar");
+  bar.innerHTML = "";
+  targets.forEach((t, i) => {
+    const c = document.createElement("span");
+    c.className = "tgt-chip" + (i === cur ? " on" : "");
+    c.innerHTML = `<span class="dot ${t.dot}"></span><b>${t.name}</b> · ${t.host}`;
+    c.onclick = () => { cur = i; renderTgtBar(); renderPreview(); };
+    bar.appendChild(c);
+  });
+}
+
+function renderPreview() {
+  const t = targets[cur];
+  const { rows, plan } = preview(t);
+  document.getElementById("pvChips").innerHTML =
+    `<span class="chip new">${plan.new} neue Geräte auf „${t.name}“</span>` +
+    `<span class="chip upd">${plan.upd} aktualisiert</span>` +
+    (plan.same ? `<span class="chip same">${plan.same} unverändert</span>` : "") +
+    `<span class="chip lock">🔒 Passwörter auf dem Ziel bleiben</span>`;
+  let html = `<table><thead><tr><th style="width:34px"></th><th>Gerät</th><th>Änderungen auf dem Ziel</th><th style="width:120px">Aktion</th></tr></thead><tbody>`;
+  rows.forEach(r => {
+    const locked = r.act === "same" || r.act === "keep";
+    const tag = r.act === "neu" ? '<span class="tag neu">NEU</span>'
+      : r.act === "upd"  ? '<span class="tag upd">AKTUALISIERT</span>'
+      : r.act === "same" ? '<span class="tag same">UNVERÄNDERT</span>'
+      : '<span class="tag keep">BLEIBT</span>';
+    html += `<tr${locked ? ' class="unchanged"' : ""}>
+      <td><input type="checkbox" ${locked ? "checked disabled" : "checked"}"></td>
+      <td><b>${r.nm}</b><div class="sub">${r.meta}</div></td>
+      <td><div class="sub">${r.sub}</div>${r.pw ? `<div class="pw">${r.pw}</div>` : ""}</td>
+      <td>${tag}</td></tr>`;
+  });
+  html += "</tbody></table>";
+  document.getElementById("pvPanel").innerHTML = html;
+  document.getElementById("pvSum").textContent =
+    `Ziel ${cur + 1}/${targets.length} · ${t.name}: ${plan.new} neu, ${plan.upd} aktualisiert`;
+  document.getElementById("pushBtn2").textContent =
+    targets.length > 1 ? `Alle ${targets.length} Ziele pushen` : "Jetzt pushen";
+}
+
+// ── Schritt 3: Ergebnis für alle Ziele ──
+function pushAll() {
+  const box = document.getElementById("resultBox");
+  box.innerHTML = "";
+  let total = 0;
+  targets.forEach(t => {
+    const { plan } = preview(t);
+    total += plan.new + plan.upd;
+    const line = document.createElement("div");
+    line.className = "result-line";
+    line.innerHTML = `<span class="big n">${plan.new ? "+" + plan.new : "±0"}</span>
+      <span><b>${t.name}</b> · ${plan.new} neue, ${plan.upd} aktualisierte, ${plan.same} unveränderte Geräte</span>
+      <span class="fill"></span><span style="color:var(--online)">✓ fertig</span>`;
+    box.appendChild(line);
+  });
+  const none = document.createElement("div");
+  none.className = "result-line";
+  none.innerHTML = `<span class="big s">0</span><span>Geräte wurden gelöscht (nie)</span>`;
+  box.appendChild(none);
+  document.getElementById("doneTitle").textContent =
+    targets.length === 1 ? `Konfiguration auf „${targets[0].name}“ gepusht` : "Konfiguration gepusht";
+  document.getElementById("doneSum").textContent =
+    `${total} Geräte auf ${targets.length} ${targets.length === 1 ? "Ziel" : "Zielen"} geändert`;
+  show(3);
+}
+
+renderPicks();
+</script>
+</body>
+</html>

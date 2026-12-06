@@ -3,13 +3,15 @@
 Layout mirrors the prototype's settings screen
 (design_prototype/Geräte_Plattform_Einstellungen_v2.html):
 
-1. Page header (title + subtitle).
+1. Page header (title + subtitle) with the "Zurücksetzen" and "Speichern"
+   actions mirrored at the top right, so they stay reachable without
+   scrolling through the long form.
 2. One card per section — Netzwerk, Darstellung, Remote-Zugang, Sonstiges —
    each holding a two-column form grid: dim field label above each input
    (QLineEdit / QComboBox / QSpinBox) with an optional hint below, and the
    switches stacked full width.
 3. An info label and a toolbar with "Zurücksetzen" and "Speichern"
-   (primary) aligned to the right.
+   (primary) aligned to the right — the same actions as the header pair.
 
 All persistence goes through the shared ``ConfigManager``, with the same
 input validation as before (``validate_broadcast_ip`` / ``validate_port``
@@ -203,13 +205,31 @@ class SettingsView(QWidget):
         layout.setContentsMargins(32, 26, 32, 26)
         layout.setSpacing(14)
 
-        # ── Page header ──
+        # ── Page header: title/subtitle left, actions top-right ──
         self.title = QLabel(Translations.tr("modern.settings.title"))
         self.title.setObjectName("pageTitle")
         self.subtitle = QLabel(Translations.tr("modern.settings.subtitle"))
         self.subtitle.setObjectName("pageSubtitle")
-        layout.addWidget(self.title)
-        layout.addWidget(self.subtitle)
+        header_text = QVBoxLayout()
+        header_text.setSpacing(2)
+        header_text.addWidget(self.title)
+        header_text.addWidget(self.subtitle)
+
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        header.addLayout(header_text, 1)
+        # Mirrors the bottom toolbar (same handlers) so save/reset stay
+        # reachable without scrolling to the end of the long form.
+        self.top_reset_btn = QPushButton(
+            Translations.tr("modern.settings.button.reset"))
+        self.top_reset_btn.clicked.connect(self._reset_to_defaults)
+        header.addWidget(self.top_reset_btn)
+        self.top_save_btn = QPushButton(
+            Translations.tr("settings.button.save"))
+        self.top_save_btn.setObjectName("primaryButton")
+        self.top_save_btn.clicked.connect(self._save)
+        header.addWidget(self.top_save_btn)
+        layout.addLayout(header)
         layout.addSpacing(10)
 
         # ── Grouped form: one card per section (prototype .group) ──
@@ -677,6 +697,9 @@ class SettingsView(QWidget):
 
         self.reset_btn.setText(Translations.tr("modern.settings.button.reset"))
         self.save_btn.setText(Translations.tr("settings.button.save"))
+        self.top_reset_btn.setText(
+            Translations.tr("modern.settings.button.reset"))
+        self.top_save_btn.setText(Translations.tr("settings.button.save"))
 
         # macOS host service row (labels follow the language switch too)
         if getattr(self, "hostservice_btn", None) is not None:

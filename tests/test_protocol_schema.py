@@ -85,12 +85,16 @@ EXAMPLE_TO_SCHEMA = {
     "request-status.json": "request",
     "request-metrics.json": "request",
     "request-run_batch.json": "request",
+    "request-get_devices.json": "request",
+    "request-set_devices.json": "request",
     "response-status.json": "response-status",
     "response-shutdown.json": "response-shutdown-reboot",
     "response-reboot.json": "response-shutdown-reboot",
     "response-metrics-full.json": "response-metrics",
     "response-metrics-no-gpu.json": "response-metrics",
     "response-run_batch-ok.json": "response-run_batch",
+    "response-get_devices-ok.json": "response-get_devices",
+    "response-set_devices-ok.json": "response-set_devices",
     "response-error-auth.json": "response-core",
     "response-error-batch-disabled.json": "response-core",
 }
@@ -208,6 +212,41 @@ class TestNegativeExamples:
     def test_shutdown_ack_pattern(self):
         assert_invalid("response-shutdown-reboot",
                        {"status": "ok", "message": "format c: accepted"})
+
+    def test_get_devices_rejects_device_password(self):
+        """v12: a leaked password/api_key/id must fail the schema."""
+        payload = _load(EXAMPLES_DIR / "response-get_devices-ok.json")
+        payload["devices"][0]["password"] = "hunter2"
+        assert_invalid("response-get_devices", payload)
+
+    def test_get_devices_rejects_device_api_key(self):
+        payload = _load(EXAMPLES_DIR / "response-get_devices-ok.json")
+        payload["devices"][0]["api_key"] = "sk-abc"
+        assert_invalid("response-get_devices", payload)
+
+    def test_get_devices_rejects_internal_id(self):
+        payload = _load(EXAMPLES_DIR / "response-get_devices-ok.json")
+        payload["devices"][0]["id"] = "deadbeef"
+        assert_invalid("response-get_devices", payload)
+
+    def test_request_rejects_set_devices_device_password(self):
+        """v13: a pushed entry must never carry a password/api_key/id."""
+        payload = _load(EXAMPLES_DIR / "request-set_devices.json")
+        payload["devices"][0]["password"] = "hunter2"
+        assert_invalid("request", payload)
+        payload = _load(EXAMPLES_DIR / "request-set_devices.json")
+        payload["devices"][0]["id"] = "deadbeef"
+        assert_invalid("request", payload)
+
+    def test_request_rejects_set_devices_without_devices(self):
+        assert_invalid("request", {"command": "set_devices",
+                                   "username": "u", "password": "p"})
+
+    def test_request_rejects_too_many_pushed_devices(self):
+        assert_invalid("request", {"command": "set_devices", "username": "u",
+                                   "password": "p",
+                                   "devices": [{"name": f"d{i}", "mac": "AA:BB"}
+                                               for i in range(201)]})
 
 
 # ── Live handler: real service responses validate against the schemas ──────
@@ -403,8 +442,71 @@ class TestLiveHandlerContract:
             wol_host_service,
             json.dumps({"command": "shutdown", "username": "u",
                         "password": "p"}).encode() + b"\n",
-            monkeypatch=monkeypatch)
+                            monkeypatch=monkeypatch)
         assert_valid("response-shutdown-reboot", resp)
+
+    def test_get_devices_ok(self, monkeypatch):
+        # The wire payload the real handler would emit must satisfy v12 schema.
+        payload = _load(EXAMPLES_DIR / "response-get_devices-ok.json")
+        monkeypatch.setattr(wol_host_service, "collect_devices",
+                            lambda u, p: payload)
+        resp = _run_handler(
+            wol_host_service,
+            json.dumps({"command": "get_devices", "username": "u",
+                        "password": "p"}).encode() + b"\n",
+            monkeypatch=monkeypatch)
+        assert_valid("response-get_devices", resp)
+        assert_valid("response-core", resp)
+        assert resp["count"] == len(resp["devices"])
+
+    def test_get_devices_no_config(self, monkeypatch):
+        monkeypatch.setattr(
+            wol_host_service, "collect_devices",
+            lambda u, p: {"status": "error",
+                          "message": "No WOL Manager configuration found for "
+                                     "this user on this host",
+                          "error": "no_config"})
+        resp = _run_handler(
+            wol_host_service,
+            json.dumps({"command": "get_devices", "username": "u",
+                        "password": "p"}).encode() + b"\n",
+            monkeypatch=monkeypatch)
+        assert_valid("response-core", resp)
+        assert resp["status"] == "error" and resp["error"] == "no_config"
+
+    def test_set_devices_ok(self, monkeypatch):
+        # The wire payload the real handler emits must satisfy v13 schema.
+        payload = _load(EXAMPLES_DIR / "response-set_devices-ok.json")
+        monkeypatch.setattr(wol_host_service, "apply_devices",
+                            lambda u, p, d, o: payload)
+        resp = _run_handler(
+            wol_host_service,
+            json.dumps({"command": "set_devices", "username": "u",
+                        "password": "p",
+                        "devices": [{"name": "X", "mac": "AA:BB:CC:DD:EE:FF"}],
+                        "options": {"include_batches": False}}).encode()
+            + b"\n",
+            monkeypatch=monkeypatch)
+        assert_valid("response-set_devices", resp)
+        assert_valid("response-core", resp)
+        assert resp["protocol"] == wol_host_service.PROTOCOL_VERSION
+
+    def test_set_devices_no_config(self, monkeypatch):
+        monkeypatch.setattr(
+            wol_host_service, "apply_devices",
+            lambda u, p, d, o: {"status": "error",
+                                "message": "No WOL Manager configuration "
+                                           "found for this user on this host",
+                                "error": "no_config"})
+        resp = _run_handler(
+            wol_host_service,
+            json.dumps({"command": "set_devices", "username": "u",
+                        "password": "p",
+                        "devices": [{"name": "X", "mac": "AA:BB"}]}).encode()
+            + b"\n",
+            monkeypatch=monkeypatch)
+        assert_valid("response-core", resp)
+        assert resp["status"] == "error" and resp["error"] == "no_config"
 
 
 # ── v8: platform reporting ("os") ──────────────────────────────────────────
@@ -510,6 +612,17 @@ class TestContractInvariants:
         watch_entry = SCHEMAS["response-metrics"]["$defs"]["watchEntry"]
         assert (watch_entry["properties"]["models"]["maxItems"]
                 == wol_host_service.WATCH_MAX_MODELS)
+
+    def test_set_devices_limit_matches_schema(self):
+        """v13: one ceiling for pushed devices across schema and services."""
+        assert (SCHEMAS["request"]["properties"]["devices"]["maxItems"]
+                == wol_host_service.SET_DEVICES_LIMIT)
+        ok = SCHEMAS["response-set_devices"]["then"]["properties"]
+        for counter in ("new", "updated", "unchanged", "invalid"):
+            assert ok[counter]["maximum"] == wol_host_service.SET_DEVICES_LIMIT
+        import wol_host_service_linux as linux_svc
+        assert (linux_svc.SET_DEVICES_LIMIT
+                == wol_host_service.SET_DEVICES_LIMIT)
 
     def test_batch_limits_match_schema(self):
         assert (SCHEMAS["request"]["properties"]["script"]["maxLength"]

@@ -10,7 +10,7 @@
                "vram_total", "gpu_name"],
   "properties": {
     "status": { "const": "ok" },
-    "protocol": { "type": "integer", "minimum": 1, "maximum": 11 },
+    "protocol": { "type": "integer", "minimum": 1, "maximum": 13 },
     "hostname": { "type": "string" },
     "os": { "type": "string", "minLength": 1, "maxLength": 32 },
     "cpu": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },

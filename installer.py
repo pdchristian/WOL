@@ -8,6 +8,7 @@ Features:
 - Admin privilege detection and elevation
 - Rollback on installation failure
 - User data cleanup on reinstall
+- Non-interactive config import (devices.json chosen in the Inno wizard)
 """
 
 import argparse
@@ -689,6 +690,83 @@ def cmd_fix_permissions():
     return 0
 
 
+def _read_config_entries(path):
+    """Parse a devices.json export: ``(entries, "", "")`` or ``(None, err, detail)``.
+
+    Uses the app's own reader (wol_app.device_merge) so the installer accepts
+    exactly what the in-app "Import" dialog accepts.
+    """
+    if not path or not os.path.exists(path):
+        return None, "read_error", "file not found"
+    try:
+        from wol_app.device_merge import read_import_file
+    except Exception as exc:  # pragma: no cover - bundling safety net
+        return None, "read_error", str(exc)
+    return read_import_file(path)
+
+
+def cmd_validate_config(path):
+    """Validate a devices.json export without touching anything.
+
+    Invoked by the Inno Setup installer when the user leaves the config page
+    with "import" selected. Exit codes: 0 = importable, 1 = rejected.
+    Per-entry problems (bad MAC etc.) are tolerated on purpose: the import
+    skips them row-by-row exactly like the in-app merge wizard, so only a
+    structurally broken or device-free file is rejected here.
+    """
+    entries, err_key, detail = _read_config_entries(path)
+    if err_key:
+        print(f"  Config file rejected ({err_key}): {detail}")
+        return 1
+    complete = [e for e in entries
+                if isinstance(e, dict) and e.get("name") and e.get("mac")]
+    if not complete:
+        print("  Config file rejected: no complete device entry (name + mac).")
+        return 1
+    print(f"  Config file OK: {len(complete)} valid device entr"
+          f"{'y' if len(complete) == 1 else 'ies'} "
+          f"({len(entries)} entries total).")
+    return 0
+
+
+def cmd_import_config(path):
+    """Import a devices.json export into the user's config (non-interactive).
+
+    Invoked by the Inno Setup installer (ssPostInstall, after
+    --fix-permissions) when the config page selected "import". The file is
+    applied through the same merge pipeline the in-app import uses
+    (plan_merge + apply_rows); invalid entries are skipped, never deleted.
+    Failure is not fatal for the installation: the app simply starts with
+    whatever the user already has.
+    """
+    entries, err_key, detail = _read_config_entries(path)
+    if err_key:
+        print(f"  Config import skipped (invalid file: {err_key}: {detail})")
+        return 1
+    try:
+        from wol_app.config import ConfigManager
+        from wol_app.device_merge import ACTION_INVALID, apply_rows, plan_merge
+    except Exception as exc:  # pragma: no cover - bundling safety net
+        print(f"  Config import skipped (helper unavailable: {exc})")
+        return 1
+    try:
+        # Default path (~/.wol_app/config.json); ConfigManager creates the
+        # directory with full control for the interactive desktop user.
+        config = ConfigManager()
+        rows = plan_merge(config.get_devices(), entries, apply_passwords=True)
+        stats = apply_rows(config, rows, include_batches=True,
+                           include_platform_watch=True, apply_passwords=True)
+        config.save()
+    except Exception as exc:
+        print(f"  Config import failed: {exc}")
+        return 1
+    invalid = sum(1 for row in rows if row.action == ACTION_INVALID)
+    suffix = f", {invalid} invalid skipped" if invalid else ""
+    print(f"  Config imported: {stats['new']} new, {stats['updated']} updated"
+          f"{suffix}.")
+    return 0
+
+
 def main():
     app_name = APP_NAME
     install_dir = os.path.join(os.environ["ProgramFiles"], APP_INSTALL_DIR_NAME)
@@ -950,6 +1028,8 @@ def _dispatch_custom_action(argv):
     parser.add_argument("--fix-permissions", action="store_true")
     parser.add_argument("--install-dir", default=None)
     parser.add_argument("--remove-data", action="store_true")
+    parser.add_argument("--validate-config", default=None)
+    parser.add_argument("--import-config", default=None)
     args = parser.parse_args(argv)
 
     default_dir = os.path.join(os.environ["ProgramFiles"], APP_INSTALL_DIR_NAME)
@@ -962,6 +1042,10 @@ def _dispatch_custom_action(argv):
                                    args.install_service)
     if args.fix_permissions:
         return cmd_fix_permissions()
+    if args.validate_config is not None:
+        return cmd_validate_config(args.validate_config)
+    if args.import_config is not None:
+        return cmd_import_config(args.import_config)
     return 2
 
 

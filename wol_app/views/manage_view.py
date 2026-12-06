@@ -72,6 +72,8 @@ from wol_app.utils import (
     os_display_text,
 )
 from wol_app.views.device_edit_dialog import ModernDeviceDialog
+from wol_app.views.load_devices_dialog import LoadDevicesDialog
+from wol_app.views.push_devices_dialog import PushDevicesDialog
 from wol_app.widgets.toggle_switch import ToggleWithLabel
 from wol_app.wol_engine import WOLEngine
 
@@ -624,6 +626,16 @@ class ManageView(QWidget):
         self.add_btn.clicked.connect(self._add_device)
         dev_toolbar.addWidget(self.add_btn)
 
+        self.load_btn = QPushButton(Translations.tr("device_manager.button.load"))
+        self.load_btn.setToolTip(Translations.tr("device_manager.button.load.tip"))
+        self.load_btn.clicked.connect(self._load_from_host)
+        dev_toolbar.addWidget(self.load_btn)
+
+        self.push_btn = QPushButton(Translations.tr("device_manager.button.push"))
+        self.push_btn.setToolTip(Translations.tr("device_manager.button.push.tip"))
+        self.push_btn.clicked.connect(self._push_to_hosts)
+        dev_toolbar.addWidget(self.push_btn)
+
         self.import_btn = QPushButton(Translations.tr("device_manager.button.import"))
         self.import_btn.clicked.connect(self._import_devices)
         dev_toolbar.addWidget(self.import_btn)
@@ -782,6 +794,10 @@ class ManageView(QWidget):
         self.devices_heading.setText(Translations.tr("modern.manage.section.devices"))
         self.scan_btn.setText(Translations.tr("modern.manage.button.scan"))
         self.add_btn.setText(Translations.tr("device_manager.button.add"))
+        self.load_btn.setText(Translations.tr("device_manager.button.load"))
+        self.load_btn.setToolTip(Translations.tr("device_manager.button.load.tip"))
+        self.push_btn.setText(Translations.tr("device_manager.button.push"))
+        self.push_btn.setToolTip(Translations.tr("device_manager.button.push.tip"))
         self.import_btn.setText(Translations.tr("device_manager.button.import"))
         self.export_btn.setText(Translations.tr("device_manager.button.export"))
         self.search_input.setPlaceholderText(Translations.tr("ui.search_devices_placeholder"))
@@ -1035,6 +1051,26 @@ class ManageView(QWidget):
     def _import_devices(self) -> None:
         if import_devices(self.config, parent=self):
             self._on_devices_changed()
+
+    def _load_from_host(self) -> None:
+        """Pull a device list from another host's Host Service and merge it."""
+        if HEADLESS_MODE:
+            return
+        dlg = LoadDevicesDialog(self.config, parent=self)
+        dlg.exec()
+        if getattr(dlg, "applied_total", 0) > 0:
+            self._on_devices_changed()
+
+    def _push_to_hosts(self) -> None:
+        """Send this PC's device list to other hosts' Host Services.
+
+        The local list is NOT changed by a push (the result page only mirrors
+        what the targets report), so no refresh is needed afterwards.
+        """
+        if HEADLESS_MODE:
+            return
+        dlg = PushDevicesDialog(self.config, parent=self)
+        dlg.exec()
 
     def _on_devices_changed(self) -> None:
         self._refresh_device_list()

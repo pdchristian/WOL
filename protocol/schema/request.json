@@ -8,7 +8,8 @@
   "properties": {
     "command": {
       "type": "string",
-      "enum": ["status", "metrics", "shutdown", "reboot", "run_batch"]
+      "enum": ["status", "metrics", "shutdown", "reboot", "run_batch",
+               "get_devices", "set_devices"]
     },
     "username": { "type": "string" },
     "password": { "type": "string" },
@@ -24,15 +25,81 @@
       "maxLength": 128,
       "description": "v10: key the inference API on a watched port expects. The host presents it as 'Authorization: Bearer <key>' on every loopback probe (/v1/models, /health, /props, /metrics). Only used by 'metrics'; non-printable or oversized values are ignored."
     },
+    "devices": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "v13 'set_devices': the sender's device list (public, export-shaped fields only). password/api_key/id are rejected on the wire - the host drops them even if a lax client sends them.",
+      "items": { "$ref": "#/$defs/publicDevice" }
+    },
+    "options": {
+      "type": "object",
+      "description": "v13 'set_devices' merge options (both optional).",
+      "properties": {
+        "include_batches": {
+          "type": "boolean",
+          "description": "default false: also merge each device's 'batches' + 'allow_batch'."
+        },
+        "include_platform_watch": {
+          "type": "boolean",
+          "description": "default true: when false, the target's own os/os_confidence/watch_processes stay untouched."
+        }
+      },
+      "additionalProperties": true
+    },
     "ts": {
       "type": "number",
-      "description": "v6 anti-replay: Unix timestamp (seconds, UTC) when the request was sent. Optional unless the host sets require_replay. Checked for shutdown/reboot/run_batch only."
+      "description": "v6 anti-replay: Unix timestamp (seconds, UTC) when the request was sent. Optional unless the host sets require_replay. Checked for shutdown/reboot/run_batch/set_devices only."
     },
     "nonce": {
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
-      "description": "v6 anti-replay: fresh random value, unique per request. The host rejects a nonce it has already seen. Checked for shutdown/reboot/run_batch only."
+      "description": "v6 anti-replay: fresh random value, unique per request. The host rejects a nonce it has already seen. Checked for shutdown/reboot/run_batch/set_devices only."
+    }
+  },
+  "$defs": {
+    "publicDevice": {
+      "type": "object",
+      "required": ["name", "mac"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mac": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ip": { "type": "string", "maxLength": 253 },
+        "username": { "type": "string", "maxLength": 64 },
+        "enabled": { "type": "boolean" },
+        "shutdown_method": { "type": "string", "enum": ["host_service", "smb"] },
+        "rdp_auth_level": { "type": "integer", "enum": [0, 1, 2] },
+        "rustdesk_id": { "type": "string", "maxLength": 64 },
+        "os": { "type": "string", "maxLength": 32 },
+        "os_confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "watch_processes": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "allow_batch": { "type": "boolean" },
+        "batches": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+              "id": { "type": "string", "maxLength": 64 },
+              "name": { "type": "string", "maxLength": 64 },
+              "script": { "type": "string", "maxLength": 32000 },
+              "timeout": { "type": "integer", "minimum": 5, "maximum": 3600 }
+            }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["password"] },
+          { "required": ["api_key"] },
+          { "required": ["id"] }
+        ]
+      }
     }
   },
   "additionalProperties": true,
@@ -48,6 +115,14 @@
     {
       "if": { "properties": { "command": { "const": "run_batch" } } },
       "then": { "required": ["username", "password", "script"] }
+    },
+    {
+      "if": { "properties": { "command": { "const": "get_devices" } } },
+      "then": { "required": ["username", "password"] }
+    },
+    {
+      "if": { "properties": { "command": { "const": "set_devices" } } },
+      "then": { "required": ["username", "password", "devices"] }
     }
   ]
 }

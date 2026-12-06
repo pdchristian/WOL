@@ -1,0 +1,40 @@
+{
+  "command": "set_devices",
+  "username": "fractal\\admin",
+  "password": "demo1234",
+  "ts": 1762224000,
+  "nonce": "9c1f4b7e2a6d41f0",
+  "devices": [
+    {
+      "name": "Gaming-PC",
+      "mac": "AA:BB:CC:DD:EE:FF",
+      "ip": "192.168.2.40",
+      "username": "admin",
+      "enabled": true,
+      "shutdown_method": "host_service",
+      "rdp_auth_level": 1,
+      "os": "windows",
+      "os_confidence": "high",
+      "watch_processes": ["llama-server.exe:8080"]
+    },
+    {
+      "name": "NAS",
+      "mac": "11:22:33:44:55:66",
+      "ip": "192.168.2.9",
+      "enabled": false,
+      "allow_batch": true,
+      "batches": [
+        {
+          "id": "b1-imp",
+          "name": "Start sync",
+          "script": "schtasks /run /tn NightlySync",
+          "timeout": 60
+        }
+      ]
+    }
+  ],
+  "options": {
+    "include_batches": true,
+    "include_platform_watch": true
+  }
+}

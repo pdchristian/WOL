@@ -8,14 +8,49 @@ import pytest
 
 pytest.importorskip("PyQt6")
 
+from PyQt6.QtWidgets import QDialog  # noqa: E402
+
 from wol_app.config import ConfigManager  # noqa: E402
 from wol_app.device_io import export_devices, import_devices  # noqa: E402
+from wol_app.device_merge import ACTION_INVALID, apply_rows  # noqa: E402
 from wol_app.translations import Translations  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _translations():
     Translations().load("en")
+
+
+class _ApplyAllWizard:
+    """Stand-in for MergeWizardDialog used by the import tests.
+
+    ``import_devices`` now routes every file through the preview wizard; the
+    wizard needs a running event loop. These tests only care about the
+    file → plan → apply pipeline, so the stand-in accepts and applies every
+    valid row with the real import defaults (batches and platform fields on,
+    passwords offered) — exactly what the shipped wizard does by default.
+    """
+
+    def __init__(self, config_manager, rows, **kwargs):
+        self.config = config_manager
+        self.rows = rows
+        self.kwargs = kwargs
+        self.stats: dict[str, int] = {}
+        self.applied_total = 0
+
+    def exec(self):
+        selected = [r for r in self.rows if r.action != ACTION_INVALID]
+        self.stats = apply_rows(
+            self.config, selected, include_batches=True,
+            include_platform_watch=True, apply_passwords=True)
+        self.applied_total = self.stats["new"] + self.stats["updated"]
+        return QDialog.DialogCode.Accepted
+
+
+@pytest.fixture(autouse=True)
+def _stub_wizard():
+    with patch("wol_app.device_io.MergeWizardDialog", _ApplyAllWizard):
+        yield
 
 
 @pytest.fixture()
