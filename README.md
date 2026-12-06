@@ -1,6 +1,6 @@
 # Wake-on-LAN Manager
 
-**Version 2.7.1 - Push & Batch Profile Edition**
+**Version 2.7.2 - Push & Batch Profile Edition**
 
 A modern GUI application (Windows · Ubuntu · macOS) for sending Wake-on-LAN magic packets to devices on your local network.
 
@@ -150,12 +150,19 @@ limitations: [docs/macos/README.md](docs/macos/README.md).
 
 ## 📝 Changelog
 
-### Unreleased - Installer Config Choice Edition (Windows)
+### Version 2.7.2 - Installer Config Choice Edition (2026-12-06)
+
+> Desktop release (Windows) — new *Datenübernahme* installer page and the shared import secret rule; Android and iOS WebView clients stay on 2.5.3.
 
 #### 💾 The reinstall prompt now offers a config file choice, not just Ja/Nein
 - **The gap:** installing over an existing installation asked one yes/no question (*keep data?*). A `devices.json` sitting next to the `WinInstaller.exe` — the file the app writes with *Verwalten → Push/Export* — was silently ignored, so "start fresh with these devices" meant importing by hand after the install
 - **The flow:** the old task dialog is replaced by a wizard page (*Datenübernahme*) between the tasks page and *Ready to Install*: **vorhandene Daten behalten** (default, = the old Ja), **Geräte aus einer Datei importieren** (existing data is replaced — like the app's import wizard: merge by `MAC → IP → Name`, local passwords/API keys kept, passwords in the file auto-decrypted on save, nothing deleted that the file does not mention) and **komplett neu starten** (= the old Nein). A `devices.json` next to the installer is preselected automatically when an existing installation is found; *Durchsuchen…* opens a file dialog that validates the JSON before *Weiter* is allowed. No existing installation → the page is skipped entirely, and a silent install never shows it (defaults: auto-import iff `devices.json` sits next to the setup **and** an installation exists)
-- **Implementation:** `setup.iss` gained a `CreateCustomPage` with radio buttons + edit/browse row; because Inno Setup 6.7 has no file dialog in `[Code]`, *Durchsuchen…* shells out to a hidden PowerShell `WinForms.OpenFileDialog`. `installer.exe` gained two custom actions — `--validate-config <path>` (structural JSON check, exit 0/1) and `--import-config <path>` (reuse of `read_import_file` / `plan_merge` / `apply_rows` from `wol_app.device_merge`, then `ConfigManager.save()` which encrypts passwords via DPAPI); the import runs in `ssPostInstall` **after** `--fix-permissions` so `~\.wol_app` is already owned by the interactive user. Tests: `tests/test_installer_config.py` (14: validate matrix incl. password-only entries, import round-trip with DPAPI password preservation, no duplicates on re-run, dispatch)
+- **Implementation:** `setup.iss` gained a `CreateCustomPage` with radio buttons + edit/browse row; because Inno Setup 6.7 has no file dialog in `[Code]`, *Durchsuchen…* shells out to a hidden PowerShell `WinForms.OpenFileDialog`. `installer.exe` gained two custom actions — `--validate-config <path>` (structural JSON check, exit 0/1) and `--import-config <path>` (reuse of `read_import_file` / `plan_merge` / `apply_rows` from `wol_app.device_merge`, then `ConfigManager.save()` which encrypts passwords via DPAPI); the import runs in `ssPostInstall` **after** `--fix-permissions` so `~\.wol_app` is already owned by the interactive user. Tests: `tests/test_installer_config.py` (15: validate matrix incl. password-only entries, import round-trip with DPAPI password preservation, secret retention on re-import, no duplicates on re-run, dispatch)
+
+#### 🔐 An import never replaces passwords or API keys
+- **The rule:** importing devices — through the *Verwalten → Importieren* wizard or the installer's *Geräte aus einer Datei importieren* option — now takes `password` and `api_key` from the file **only for brand-new devices**. An entry matched by `MAC → IP → name` always keeps its own password and API key; the file can no longer overwrite (or wipe) them. Every other field still merges as before, and nothing is deleted
+- **The preview says it:** matched rows now carry *Password and API key kept (local)* — or *not applied to an existing entry* when the file offers secrets the entry will ignore (`password_note` values `kept` / `imported` / `skipped`; new locale key `merge.pw.skipped` in all four languages, reworded `merge.banner.file` and `merge.pw.*` strings; `setup.iss` `cfg_import_desc` reworded in all four installer languages)
+- **One pipeline, one rule:** both flows share `plan_merge` / `apply_rows` from `wol_app.device_merge`, so the change covers manual import and installer import at once — `apply_rows` gates the `password` write and `set_device_api_key` behind `row.action == ACTION_NEW`. Tests: `tests/test_device_merge.py` (new `TestSecretRetention`: even a fully decryptable file password and an API key never reach a matched entry; `kept` / `skipped` notes; new devices still receive both)
 
 ### Version 2.7.1 - Push & Batch Profile Edition (2026-12-06)
 

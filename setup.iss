@@ -20,7 +20,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "2.7.1"
+  #define AppVersion "2.7.2"
 #endif
 
 [Setup]
@@ -79,7 +79,7 @@ en.cfg_page_desc=An existing installation of Wake-on-LAN Manager was found. Plea
 en.cfg_keep=Keep existing device entries and settings
 en.cfg_keep_desc=The configuration of the current installation (~\.wol_app) remains unchanged.
 en.cfg_import=Use a configuration file
-en.cfg_import_desc=Import a devices.json (e.g. an app export) and replace the existing device list.
+en.cfg_import_desc=Import a devices.json (e.g. an app export) into the device list; existing entries keep their password and API key.
 en.cfg_fresh=Start fresh - remove existing data
 en.cfg_fresh_desc=Device entries and settings (~\.wol_app) are deleted; the installation starts empty.
 en.cfg_browse=Browse...
@@ -105,7 +105,7 @@ de.cfg_page_desc=Eine bestehende Installation von Wake-on-LAN Manager wurde gefu
 de.cfg_keep=Vorhandene Geräte und Einstellungen behalten
 de.cfg_keep_desc=Die Konfiguration der aktuellen Installation (~\.wol_app) bleibt unverändert.
 de.cfg_import=Config-Datei übernehmen
-de.cfg_import_desc=Eine devices.json (z. B. einen Export der App) übernehmen und die vorhandene Geräteliste ersetzen.
+de.cfg_import_desc=Eine devices.json (z. B. einen Export der App) in die Geräteliste einfügen; bestehende Einträge behalten Passwort und API-Key.
 de.cfg_fresh=Neu beginnen - vorhandene Daten entfernen
 de.cfg_fresh_desc=Geräte und Einstellungen (~\.wol_app) werden gelöscht; die Installation startet leer.
 de.cfg_browse=Durchsuchen...
@@ -131,7 +131,7 @@ fr.cfg_page_desc=Une installation existante de Wake-on-LAN Manager a été trouv
 fr.cfg_keep=Conserver les appareils et paramètres existants
 fr.cfg_keep_desc=La configuration de l'installation actuelle (~\.wol_app) reste inchangée.
 fr.cfg_import=Utiliser un fichier de configuration
-fr.cfg_import_desc=Importer un devices.json (p. ex. un export de l'application) et remplacer la liste d'appareils existante.
+fr.cfg_import_desc=Fusionner un devices.json (p. ex. un export de l'application) avec la liste d'appareils ; les entrées existantes conservent leur mot de passe et leur clé API.
 fr.cfg_fresh=Repartir à zéro - supprimer les données existantes
 fr.cfg_fresh_desc=Les appareils et paramètres (~\.wol_app) sont supprimés ; l'installation démarre à vide.
 fr.cfg_browse=Parcourir...
@@ -157,7 +157,7 @@ es.cfg_page_desc=Se encontró una instalación existente de Wake-on-LAN Manager.
 es.cfg_keep=Conservar dispositivos y configuración existentes
 es.cfg_keep_desc=La configuración de la instalación actual (~\.wol_app) permanece sin cambios.
 es.cfg_import=Usar un archivo de configuración
-es.cfg_import_desc=Importar un devices.json (p. ej. un export de la aplicación) y reemplazar la lista de dispositivos existente.
+es.cfg_import_desc=Combinar un devices.json (p. ej. un export de la aplicación) con la lista de dispositivos; las entradas existentes conservan su contraseña y su clave de API.
 es.cfg_fresh=Empezar de cero - eliminar los datos existentes
 es.cfg_fresh_desc=Los dispositivos y la configuración (~\.wol_app) se eliminan; la instalación empieza vacía.
 es.cfg_browse=Examinar...

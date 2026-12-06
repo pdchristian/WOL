@@ -775,7 +775,7 @@ Die Passwort-Verschlüsselung basiert auf einer Kombination aus **AES-256-GCM** 
 ✅ **Kein Klartext:** Passwörter werden **nie** im Klartext in Dateien oder der Registry gespeichert.
 ✅ **Systemspezifisch:** Passwörter sind nur auf dem System lesbar, auf dem sie verschlüsselt wurden.
 ✅ **Benutzerspezifisch:** Jeder Windows-Benutzer hat seinen eigenen Verschlüsselungsschlüssel. Passwörter eines Benutzers sind für andere Benutzer **nicht zugänglich**.<|reserved_token_163700|>
-✅ **Export/Import:** Auch beim Exportieren oder Importieren von Geräten bleiben die Passwörter verschlüsselt und werden automatisch entschlüsselt, wenn sie auf demselben System importiert werden.
+✅ **Export/Import:** Auch beim Exportieren oder Importieren von Geräten bleiben die Passwörter verschlüsselt und werden automatisch entschlüsselt, wenn sie auf demselben System importiert werden. Beim Überschreiben bestehender Einträge werden Passwort und API-Key aus der Datei **nie** übernommen – bestehende Geräte behalten immer ihre eigenen Werte; Passwort und API-Key setzt die Datei nur bei völlig neuen Einträgen.
 
 #### Wichtige Hinweise
 ⚠ **Systemwechsel:**
@@ -852,4 +852,4 @@ Die Verschlüsselung ist für **Windows 10 und 11** optimiert. Ältere Versionen
 
 ---
 
-*Version 2.7.1 | Wake-on-LAN Manager*
+*Version 2.7.2 | Wake-on-LAN Manager*

@@ -113,6 +113,30 @@ class TestImportConfig:
         cm = ConfigManager(config_path=str(fake_home / ".wol_app" / "config.json"))
         assert len(cm.get_devices()) == 1
 
+    def test_existing_secrets_survive_import(self, fake_home, tmp_path):
+        """An installer devices.json never overwrites password/API key."""
+        from wol_app.config import ConfigManager
+        cfg_path = fake_home / ".wol_app" / "config.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cm = ConfigManager(config_path=str(cfg_path))
+        d = cm.add_device("PC1", "AA:BB:CC:DD:EE:09")
+        cm.update_device(d["id"], password="local-pw", ip="192.168.1.5")
+        cm.set_device_api_key(d["id"], "local-key")
+
+        src = _write(tmp_path, "devices.json", [
+            {"name": "PC1", "mac": "AA:BB:CC:DD:EE:09", "ip": "10.0.0.9",
+             "username": "u", "password": "file-pw", "api_key": "file-key"},
+        ])
+        assert installer.cmd_import_config(str(src)) == 0
+
+        cm2 = ConfigManager(config_path=str(fake_home / ".wol_app" / "config.json"))
+        dev = cm2.get_device_by_name("PC1")
+        assert dev["password"] == "local-pw"
+        assert ConfigManager.get_device_api_key(dev) == "local-key"
+        # Public fields still merge normally.
+        assert dev["ip"] == "10.0.0.9"
+        assert dev["username"] == "u"
+
     def test_invalid_file_returns_1(self, fake_home, tmp_path):
         p = tmp_path / "broken.json"
         p.write_text("{ not json", encoding="utf-8")

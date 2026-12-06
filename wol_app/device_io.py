@@ -93,10 +93,11 @@ def import_devices(config_manager: Any, parent=None) -> bool:
     """Import devices from a JSON file through the merge wizard.
 
     The file is never applied blindly: the same preview → apply → result
-    wizard used by "Load from Host" shows every add / update / skip, and a
-    password this machine cannot decrypt (an imported foreign export) simply
-    stays local rather than being overwritten. Returns True when at least one
-    device was added or updated.
+    wizard used by "Load from Host" shows every add / update / skip. An
+    existing device always keeps its own password and API key — those two
+    fields are only taken from the file for brand-new devices — and
+    nothing is ever deleted. Returns True when at least one device was
+    added or updated.
     """
     file_path, _ = QFileDialog.getOpenFileName(
         parent, Translations.tr("dialog.import.title"), "", "JSON Files (*.json)"

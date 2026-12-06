@@ -287,8 +287,10 @@ class MergeWizardDialog(QDialog):
                 ch.setWordWrap(True)
                 info.addWidget(ch)
             if row.password_note:
-                note_key = ("merge.pw.kept" if row.password_note == "kept"
-                            else "merge.pw.imported")
+                note_key = {
+                    "kept": "merge.pw.kept",
+                    "skipped": "merge.pw.skipped",
+                }.get(row.password_note, "merge.pw.imported")
                 note = QLabel(Translations.tr(note_key))
                 note.setObjectName("mergePwNote")
                 info.addWidget(note)

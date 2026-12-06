@@ -20,7 +20,7 @@ python3 -m venv .venv
 
 ---
 
-## Windows (v2.7.1)
+## Windows (v2.7.2)
 
 Kompletter Build in einem Schritt:
 

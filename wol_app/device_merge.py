@@ -7,10 +7,12 @@ into the local config with the same rules:
 * **Matching:** normalised MAC first, then IP, then exact name — so a
   renamed or re-IPed device is recognised instead of duplicated.
 * **Nothing is ever deleted** — the merge only adds and updates.
-* **Passwords are never wiped:** an incoming password is only applied
-  when it can be decrypted with *this* machine's master key (import of
-  an own export); otherwise the local password simply stays. The host
-  service never transmits passwords or API keys at all (protocol v12).
+* **Secrets of existing entries always survive:** a matched device keeps
+  its own ``password`` and ``api_key`` no matter what the file or host
+  offers — those two fields are only ever applied to brand-new devices.
+  An offered password must additionally decrypt with *this* machine's
+  master key (import of an own export) even then. The host service never
+  transmits passwords or API keys at all (protocols v12/v13).
 
 Everything here is Qt-free and unit-testable; the dialogs in
 ``wol_app/views/merge_dialog.py`` are thin presentation layers on top.
@@ -162,7 +164,10 @@ class MergeRow:
     #: via the existing ``dialog.import.*`` message keys.
     error_code: str = ""
     error_params: dict = field(default_factory=dict)
-    #: "kept" | "imported" | "" — how the device password is handled.
+    #: "kept" | "imported" | "skipped" | "" — how the device password and
+    #: API key are handled (kept = existing entry keeps its own, imported =
+    #: a new device receives the offered ones, skipped = the source offered
+    #: secrets but an existing entry never takes them).
     password_note: str = ""
 
     @property
@@ -342,8 +347,11 @@ def plan_merge(existing: list[dict], incoming_entries: list[Any], *,
 
     ``apply_passwords`` must be False for host-service loads (the wire
     never carries a password) so the preview label matches what apply
-    will do. Entries that are invalid produce ``invalid`` rows: they are
-    shown in the table (disabled) but skipped when applying — the old
+    will do. Passwords and API keys are only ever offered to *new*
+    devices — a matched entry always keeps its own secrets, and the note
+    says so (``kept``, or ``skipped`` when the source offered some).
+    Entries that are invalid produce ``invalid`` rows: they are shown in
+    the table (disabled) but skipped when applying — the old
     silent-skip-with-summary behaviour, now visible per line.
     """
     by_mac, by_ip, by_name = _index_existing(existing)
@@ -353,18 +361,19 @@ def plan_merge(existing: list[dict], incoming_entries: list[Any], *,
         if row.action == ACTION_INVALID:
             rows.append(row)
             continue
+        offered = apply_passwords and bool(row.password or row.api_key)
         match = _find_match(row, by_mac, by_ip, by_name)
         if match is None:
             row.action = ACTION_NEW
-            row.password_note = "imported" if (apply_passwords and row.password) else ""
+            row.password_note = "imported" if offered else ""
         else:
             row.existing_id = match.get("id")
             row.changes = _compute_changes(row, match)
             row.action = ACTION_UPDATE if row.changes else ACTION_UNCHANGED
-            if apply_passwords and row.password:
-                row.password_note = "imported"
-            elif str(match.get("password", "")):
+            if match.get("password") or match.get("api_key"):
                 row.password_note = "kept"
+            elif offered:
+                row.password_note = "skipped"
         rows.append(row)
     return rows
 
@@ -377,7 +386,10 @@ def apply_rows(config_manager: Any, rows: list[MergeRow], *,
 
     Only fields actually offered by the source are written — a source
     that omits e.g. ``shutdown_method`` leaves the local value alone.
-    Returns ``{"new": n, "updated": n, "unchanged": n}``.
+    ``password`` and ``api_key`` are written for **new devices only**:
+    an existing entry always keeps its own secrets, so an import can
+    never overwrite (or wipe) them. Returns
+    ``{"new": n, "updated": n, "unchanged": n}``.
     """
     stats = {"new": 0, "updated": 0, "unchanged": 0}
     for row in rows:
@@ -401,7 +413,7 @@ def apply_rows(config_manager: Any, rows: list[MergeRow], *,
         for key in ("shutdown_method", "rdp_auth_level", "rustdesk_id"):
             if key in incoming:
                 updates[key] = incoming[key]
-        if apply_passwords and row.password:
+        if (row.action == ACTION_NEW and apply_passwords and row.password):
             updates["password"] = row.password
 
         if row.action == ACTION_NEW:
@@ -432,7 +444,7 @@ def apply_rows(config_manager: Any, rows: list[MergeRow], *,
             config_manager.set_device_batches(target_id, incoming["batches"])
             config_manager.set_device_allow_batch(
                 target_id, incoming["allow_batch"])
-        if row.api_key:
+        if row.action == ACTION_NEW and row.api_key:
             config_manager.set_device_api_key(target_id, row.api_key)
 
         if row.action == ACTION_NEW:

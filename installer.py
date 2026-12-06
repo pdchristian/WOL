@@ -736,8 +736,9 @@ def cmd_import_config(path):
     --fix-permissions) when the config page selected "import". The file is
     applied through the same merge pipeline the in-app import uses
     (plan_merge + apply_rows); invalid entries are skipped, never deleted.
-    Failure is not fatal for the installation: the app simply starts with
-    whatever the user already has.
+    Existing devices always keep their own password and API key — those
+    fields only apply to new devices. Failure is not fatal for the
+    installation: the app simply starts with whatever the user already has.
     """
     entries, err_key, detail = _read_config_entries(path)
     if err_key:

@@ -1,9 +1,9 @@
 """Tests for the Qt-free merge engine (wol_app.device_merge).
 
 Covers the rules both "Import" and "Load from Host" rely on: MAC/IP/name
-matching, never deleting, and the password policy (an offered password is
-applied only when it decrypts with this machine's master key, otherwise the
-local one is kept; host loads never touch passwords at all).
+matching, never deleting, and the secret policy (a matched entry always
+keeps its own password and API key — those fields are only applied to
+brand-new devices; host loads never carry secrets at all).
 """
 
 import base64
@@ -132,6 +132,73 @@ class TestPasswords:
         assert rows[0].password_note == "kept"
         apply_rows(config, rows, apply_passwords=False)
         assert config.get_device_by_name("L")["password"] == "keepme"
+
+
+class TestSecretRetention:
+    """A matched entry never receives the file's password or API key."""
+
+    def test_update_never_overwrites_existing_password(self, config):
+        d = config.add_device("P", "AA:BB:CC:DD:EE:34")
+        config.update_device(d["id"], password="localpw")
+        # Even a password this machine CAN decrypt stays out of existing
+        # entries — only new devices take secrets from the file.
+        own = encrypt_password("filepw")
+        rows = plan_merge(config.get_devices(),
+                          [_incoming("P", "AA:BB:CC:DD:EE:34",
+                                     ip="10.0.0.7", password=own)],
+                          apply_passwords=True)
+        assert rows[0].action == ACTION_UPDATE
+        assert rows[0].password_note == "kept"
+        apply_rows(config, rows, apply_passwords=True)
+        dev = config.get_device_by_name("P")
+        assert dev["password"] == "localpw"
+        assert dev["ip"] == "10.0.0.7"  # public fields still merge
+
+    def test_update_never_overwrites_api_key(self, config):
+        d = config.add_device("K", "AA:BB:CC:DD:EE:35")
+        config.set_device_api_key(d["id"], "local-key")
+        rows = plan_merge(config.get_devices(),
+                          [_incoming("K", "AA:BB:CC:DD:EE:35",
+                                     ip="10.0.0.8", api_key="file-key")],
+                          apply_passwords=True)
+        assert rows[0].action == ACTION_UPDATE
+        assert rows[0].password_note == "kept"
+        apply_rows(config, rows, apply_passwords=True)
+        dev = config.get_device_by_name("K")
+        assert ConfigManager.get_device_api_key(dev) == "local-key"
+        assert dev["ip"] == "10.0.0.8"
+
+    def test_api_key_only_local_secret_still_kept(self, config):
+        d = config.add_device("K", "AA:BB:CC:DD:EE:36")
+        config.set_device_api_key(d["id"], "local-key")
+        rows = plan_merge(config.get_devices(),
+                          [_incoming("K", "AA:BB:CC:DD:EE:36")],
+                          apply_passwords=True)
+        assert rows[0].password_note == "kept"
+        apply_rows(config, rows, apply_passwords=True)
+        assert ConfigManager.get_device_api_key(
+            config.get_device_by_name("K")) == "local-key"
+
+    def test_skipped_note_when_existing_has_no_secrets(self, config):
+        config.add_device("S", "AA:BB:CC:DD:EE:37")
+        rows = plan_merge(config.get_devices(),
+                          [_incoming("S", "AA:BB:CC:DD:EE:37",
+                                     password="pw", api_key="key")],
+                          apply_passwords=True)
+        assert rows[0].password_note == "skipped"
+        apply_rows(config, rows, apply_passwords=True)
+        dev = config.get_device_by_name("S")
+        assert not dev.get("password")
+        assert "api_key" not in dev
+
+    def test_new_device_receives_api_key(self, config):
+        rows = plan_merge([], [_incoming("N", "AA:BB:CC:DD:EE:38",
+                                         api_key="file-key")],
+                          apply_passwords=True)
+        assert rows[0].password_note == "imported"
+        apply_rows(config, rows, apply_passwords=True)
+        assert ConfigManager.get_device_api_key(
+            config.get_device_by_name("N")) == "file-key"
 
 
 class TestFieldSelectivity:
