@@ -1284,6 +1284,82 @@ class TestRunBatchScript:
         assert "too long" in result["message"]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows profile env only")
+class TestBatchProfileEnv:
+    """Profile-env injection: a batch must see the authenticated user's
+    %USERPROFILE%/%APPDATA%/%LOCALAPPDATA%, not the SYSTEM service ones."""
+
+    def _capture_run(self, monkeypatch):
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["env"] = kwargs.get("env")
+
+            class _Result:
+                returncode = 0
+                stdout = b"ok"
+                stderr = b""
+
+            return _Result()
+
+        monkeypatch.setattr(wol_host_service.subprocess, "run", fake_run)
+        return captured
+
+    def test_env_overrides_merge_into_child_env(self, monkeypatch):
+        captured = self._capture_run(monkeypatch)
+        result = wol_host_service.run_batch_script(
+            "echo hi", env_overrides={"LOCALAPPDATA": r"C:\Users\u\AppData\Local"})
+        assert result["status"] == "ok"
+        env = captured["env"]
+        assert env is not None
+        assert env["LOCALAPPDATA"] == r"C:\Users\u\AppData\Local"
+        # merged with, not replacing, the inherited environment:
+        assert env.get("PATH") == os.environ.get("PATH")
+
+    def test_no_overrides_inherits_service_env(self, monkeypatch):
+        captured = self._capture_run(monkeypatch)
+        wol_host_service.run_batch_script("echo hi")
+        assert captured["env"] is None
+
+    def test_user_batch_env_from_resolved_profile(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(wol_host_service, "logon_user_token",
+                            lambda u, p: object())
+        monkeypatch.setattr(wol_host_service, "_profile_dir_from_token",
+                            lambda tok: str(tmp_path))
+        monkeypatch.setattr(wol_host_service.ctypes.windll.kernel32,
+                            "CloseHandle", lambda h: None)
+        env = wol_host_service.user_batch_env("DOMAIN\\cp", "pw")
+        assert env["USERPROFILE"] == str(tmp_path)
+        assert env["USERNAME"] == "cp"
+        assert env["LOCALAPPDATA"] == os.path.join(
+            str(tmp_path), "AppData", "Local")
+        assert env["APPDATA"] == os.path.join(
+            str(tmp_path), "AppData", "Roaming")
+
+    def test_user_batch_env_falls_back_to_default_layout(self, monkeypatch,
+                                                         tmp_path):
+        (tmp_path / "Users" / "stratauser").mkdir(parents=True)
+        monkeypatch.setenv("SystemDrive", str(tmp_path))
+        monkeypatch.setattr(wol_host_service, "logon_user_token",
+                            lambda u, p: object())
+        monkeypatch.setattr(wol_host_service, "_profile_dir_from_token",
+                            lambda tok: None)
+        monkeypatch.setattr(wol_host_service.ctypes.windll.kernel32,
+                            "CloseHandle", lambda h: None)
+        env = wol_host_service.user_batch_env("stratauser", "pw")
+        assert env["USERPROFILE"].lower() == str(
+            tmp_path / "Users" / "stratauser").lower()
+        assert env["USERNAME"] == "stratauser"
+
+    def test_user_batch_env_bad_credentials_is_empty(self):
+        assert wol_host_service.user_batch_env(
+            "wol_no_such_user_xyz", "x") == {}
+
+    def test_user_batch_env_needs_credentials(self):
+        assert wol_host_service.user_batch_env("", "") == {}
+
+
 class TestCommandDispatch:
     """_CommandHandler.handle routing for the new commands (mocked auth)."""
 
@@ -1345,15 +1421,22 @@ class TestCommandDispatch:
         assert "disabled" in response["message"]
 
     def test_run_batch_executes_when_allowed(self):
+        seen = {}
+
+        def _fake_batch(script, timeout, env_overrides):
+            seen["env_overrides"] = env_overrides
+            return {"status": "ok", "exit_code": 0, "stdout": "hi",
+                    "stderr": "", "duration_ms": 1, "truncated": False}
+
         response = self._handle(
             b'{"command":"run_batch","username":"u","password":"p","script":"echo hi"}\n',
             validate_credentials=lambda u, p: True,
             is_batch_allowed=lambda: True,
-            run_batch_script=lambda script, timeout: {
-                "status": "ok", "exit_code": 0, "stdout": "hi",
-                "stderr": "", "duration_ms": 1, "truncated": False},
+            user_batch_env=lambda u, p: {"LOCALAPPDATA": r"Z:\profile\AppData\Local"},
+            run_batch_script=_fake_batch,
         )
         assert response["exit_code"] == 0
+        assert seen["env_overrides"] == {"LOCALAPPDATA": r"Z:\profile\AppData\Local"}
 
     def test_unknown_command(self):
         response = self._handle(b'{"command":"nuke"}\n')

@@ -366,8 +366,10 @@ class TestLiveHandlerContract:
         assert "disabled" in resp["message"]
 
     def test_run_batch_ok(self, monkeypatch):
+        monkeypatch.setattr(wol_host_service, "user_batch_env",
+                            lambda u, p: {})
         monkeypatch.setattr(wol_host_service, "run_batch_script",
-                            lambda script, timeout: {
+                            lambda script, timeout, env_overrides: {
                                 "status": "ok", "exit_code": 0,
                                 "stdout": "hi\r\n", "stderr": "",
                                 "duration_ms": 42, "truncated": False})

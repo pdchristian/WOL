@@ -799,4 +799,4 @@ Die Verschlüsselung ist für **Windows 10 und 11** optimiert. Ältere Versionen
 
 ---
 
-*Version 2.7.0 | Wake-on-LAN Manager*
+*Version 2.7.1 | Wake-on-LAN Manager*

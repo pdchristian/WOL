@@ -43,7 +43,10 @@ Commands:
                 ``exit_code``/``stdout``/``stderr``/``duration_ms``.
                 Disabled by default - enable per machine with
                 ``--enable-batch`` (the service runs as SYSTEM, so executing
-                arbitrary scripts is a powerful operation).
+                arbitrary scripts is a powerful operation). The profile
+                variables (``USERPROFILE``/``APPDATA``/``LOCALAPPDATA``) are
+                re-pointed at the authenticated user's profile so tools that
+                keep per-user data see the right folders.
 
 CLI usage (run as administrator for install/uninstall/start/stop):
 
@@ -194,20 +197,21 @@ LOGON32_LOGON_INTERACTIVE = 2
 LOGON32_PROVIDER_DEFAULT = 0
 
 
-def validate_credentials(username: str, password: str) -> bool:
-    """Validate Windows credentials via LogonUserW.
+def logon_user_token(username: str, password: str) -> "ctypes.c_void_p | None":
+    """LogonUserW handle for ``User`` / ``DOMAIN\\User`` credentials, or None.
 
-    Accepts ``User`` or ``DOMAIN\\User``. Returns True only if the
-    credentials are valid for the given (or local) domain.
+    The caller owns the returned handle and must CloseHandle it. LogonUserW
+    wants the bare account name, so a ``DOMAIN\\`` prefix is split off into
+    the domain parameter.
     """
     if not username or not password:
-        return False
+        return None
     if "\\" in username:
         domain, user = username.split("\\", 1)
     else:
         domain, user = None, username
     if not user:
-        return False
+        return None
 
     htoken = ctypes.c_void_p()
     result = ctypes.windll.advapi32.LogonUserW(
@@ -219,12 +223,132 @@ def validate_credentials(username: str, password: str) -> bool:
         ctypes.byref(htoken),
     )
     if result == 0:
+        return None
+    return htoken
+
+
+def validate_credentials(username: str, password: str) -> bool:
+    """Validate Windows credentials via LogonUserW.
+
+    Accepts ``User`` or ``DOMAIN\\User``. Returns True only if the
+    credentials are valid for the given (or local) domain.
+    """
+    htoken = logon_user_token(username, password)
+    if not htoken:
         return False
     try:
         ctypes.windll.kernel32.CloseHandle(htoken)
     except Exception:
         pass
     return True
+
+
+# --- Batch profile environment (run_batch) ---
+
+TOKEN_USER = 1
+
+
+def _token_sid_string(htoken) -> "str | None":
+    """The token's account SID as a string ("S-1-5-..."), or None."""
+    GetTokenInformation = ctypes.windll.advapi32.GetTokenInformation
+    required = ctypes.c_uint32(0)
+    GetTokenInformation(htoken, TOKEN_USER, None, 0, ctypes.byref(required))
+    if not required.value:
+        return None
+    buf = (ctypes.c_byte * required.value)()
+    if not GetTokenInformation(htoken, TOKEN_USER, buf, required,
+                               ctypes.byref(required)):
+        return None
+
+    class _SidAndAttributes(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_ulong)]
+
+    sab = _SidAndAttributes.from_buffer_copy(buf)
+    sid_str = ctypes.c_wchar_p()
+    if not ctypes.windll.advapi32.ConvertSidToStringSidW(
+            ctypes.c_void_p(sab.Sid), ctypes.byref(sid_str)):
+        return None
+    try:
+        return sid_str.value
+    finally:
+        try:
+            ctypes.windll.kernel32.LocalFree(sid_str)
+        except Exception:
+            pass
+
+
+def _profile_dir_from_token(htoken) -> "str | None":
+    """The user's profile folder for a logon token, or None.
+
+    GetUserProfileDirectoryW is the direct answer; the ProfileList registry
+    (keyed by the token's SID) is the fallback for tokens it refuses.
+    """
+    buf = ctypes.create_unicode_buffer(32_768)
+    size = ctypes.c_uint32(len(buf))
+    try:
+        if ctypes.windll.advapi32.GetUserProfileDirectoryW(
+                htoken, buf, ctypes.byref(size)) and buf.value:
+            return buf.value
+    except Exception:
+        pass
+
+    sid = _token_sid_string(htoken)
+    if not sid:
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                rf"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                rf"\ProfileList\{sid}") as key:
+            raw, _ = winreg.QueryValueEx(key, "ProfileImagePath")
+        path = os.path.expandvars(str(raw))
+        return path if os.path.isdir(path) else None
+    except OSError:
+        return None
+
+
+def user_batch_env(username: str, password: str) -> dict:
+    """Profile environment overrides for :func:`run_batch_script`.
+
+    The service account is SYSTEM, so an inherited ``%LOCALAPPDATA%`` /
+    ``%APPDATA%`` / ``%USERPROFILE%`` points at the service profile and
+    applications that keep per-user data (configs, model components) look
+    in the wrong place and fail confusingly. Resolve the authenticated
+    user's profile folder and re-point those variables at it. The
+    credentials reached this point through validate_credentials, so the
+    second LogonUserW is only a handle lookup, never an auth decision.
+    Any failure is non-fatal: an empty dict keeps the old (inherited)
+    behaviour instead of breaking the batch.
+    """
+    if os.name != "nt" or not username or not password:
+        return {}
+    htoken = logon_user_token(username, password)
+    if not htoken:
+        return {}
+    try:
+        profile = _profile_dir_from_token(htoken)
+    finally:
+        try:
+            ctypes.windll.kernel32.CloseHandle(htoken)
+        except Exception:
+            pass
+    if not profile:
+        user_part = username.split("\\", 1)[-1]
+        drive = os.environ.get("SystemDrive", "C:")
+        candidate = f"{drive}\\Users\\{user_part}"
+        profile = candidate if os.path.isdir(candidate) else None
+    if not profile:
+        return {}
+    drive, path = os.path.splitdrive(profile)
+    return {
+        "USERNAME": username.split("\\", 1)[-1],
+        "USERPROFILE": profile,
+        "APPDATA": os.path.join(profile, "AppData", "Roaming"),
+        "LOCALAPPDATA": os.path.join(profile, "AppData", "Local"),
+        "HOMEDRIVE": drive,
+        "HOMEPATH": path,
+    }
 
 
 # --- Service configuration (feature gating) ---
@@ -1674,8 +1798,13 @@ def _is_valid_utf8(data: bytes) -> bool:
         return False
 
 
-def run_batch_script(script: str, timeout: float = BATCH_TIMEOUT_DEFAULT) -> dict:
+def run_batch_script(script: str, timeout: float = BATCH_TIMEOUT_DEFAULT,
+                     env_overrides: "dict | None" = None) -> dict:
     """Execute *script* as a temporary .cmd file and capture its output.
+
+    ``env_overrides`` (built by :func:`user_batch_env`) re-points the
+    profile variables of the inherited environment at the authenticated
+    user - without it a batch sees the SYSTEM service profile.
 
     Returns a response dict (``status``/``exit_code``/``stdout``/``stderr``/
     ``duration_ms``/``truncated``). Caller must have authenticated and
@@ -1696,6 +1825,10 @@ def run_batch_script(script: str, timeout: float = BATCH_TIMEOUT_DEFAULT) -> dic
     try:
         with os.fdopen(tmp_fd, "w", encoding="utf-8", errors="replace") as fh:
             fh.write(script)
+        env = None
+        if env_overrides:
+            env = dict(os.environ)
+            env.update({k: str(v) for k, v in env_overrides.items() if k and v})
         start = time.monotonic()
         try:
             result = subprocess.run(
@@ -1703,6 +1836,7 @@ def run_batch_script(script: str, timeout: float = BATCH_TIMEOUT_DEFAULT) -> dic
                 capture_output=True,
                 timeout=timeout,
                 cwd=os.environ.get("TEMP", os.path.dirname(tmp_path)),
+                env=env,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
         except subprocess.TimeoutExpired:
@@ -1873,7 +2007,10 @@ class _CommandHandler(socketserver.BaseRequestHandler):
                     batch_timeout = float(request.get("timeout", BATCH_TIMEOUT_DEFAULT))
                 except (TypeError, ValueError):
                     batch_timeout = BATCH_TIMEOUT_DEFAULT
-                self._respond(run_batch_script(script, batch_timeout))
+                # The service account is SYSTEM; point the profile variables at
+                # the authenticated user so per-user app data is found (#batch).
+                self._respond(run_batch_script(script, batch_timeout,
+                                               user_batch_env(username, password)))
                 return
 
             # shutdown / reboot - privileged, always audit-logged.

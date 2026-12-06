@@ -1,6 +1,6 @@
 # Wake-on-LAN Manager
 
-**Version 2.7.0 - Modern UI Edition**
+**Version 2.7.1 - Modern UI Edition**
 
 A modern GUI application (Windows · Ubuntu · macOS) for sending Wake-on-LAN magic packets to devices on your local network.
 
@@ -147,6 +147,16 @@ Settings). Build and installation details, platform decisions and known
 limitations: [docs/macos/README.md](docs/macos/README.md).
 
 ## 📝 Changelog
+
+### Version 2.7.1 - Batch Profile Edition (2026-12-06)
+
+> Desktop-only patch release (Windows) — protocol unchanged; Android and iOS WebView clients stay on 2.5.3.
+
+#### 🖥️ Host Service batches now run in the *authenticated user's* profile, not SYSTEM's
+- **The gap:** `run_batch` executes as the SYSTEM service account, so a batch inherited `%USERPROFILE%`/`%APPDATA%`/`%LOCALAPPDATA%` pointing at `C:\Windows\System32\config\systemprofile` — applications that keep per-user data looked in the wrong place. The visible symptom: Strata run configs that reference their engine as `component:...` (resolved under `%LOCALAPPDATA%\Strata\components\shapes\<shape>\engine`) died with `shape_engine_missing` / exit 5 when started from the dashboard, while the same batch worked when launched locally; configs with an absolute engine path were unaffected
+- **The fix:** `user_batch_env(username, password)` re-logons the already-authenticated credentials (`logon_user_token()`, factored out of `validate_credentials`), resolves the user's profile folder via `GetUserProfileDirectoryW` (fallbacks: `ProfileList\<SID>` → `ProfileImagePath`, then `%SystemDrive%\Users\<user>`) and re-points `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`USERNAME`/`HOMEDRIVE`/`HOMEPATH` before `cmd.exe` starts; `run_batch_script()` merges the overrides into the child environment (`env_overrides`)
+- **Never fatal:** any resolution failure returns empty overrides and the batch runs with the old (inherited) environment instead of failing
+- **Tests:** `TestBatchProfileEnv` in `tests/test_host_service_metrics.py` (merge-not-replace, no-overrides passthrough, profile resolution with a mocked token, default-layout fallback, empty result on bad credentials) + dispatch assertion that the handler passes them through
 
 ### Version 2.7.0 - Inference Reachability Edition (2026-12-05)
 
