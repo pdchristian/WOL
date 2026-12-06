@@ -1653,6 +1653,37 @@ def force_window_foreground(widget) -> bool:
         return False
 
 
+def set_foreign_window_foreground(hwnd: int) -> bool:
+    """Raise ANOTHER process's window to the foreground (Windows only).
+
+    Called by the SECONDARY instance right after it sent the ``RAISE``
+    request: this process was launched by the user, so Windows granted it
+    the foreground right at process creation — the running primary, being
+    backgrounded, is routinely denied that very call (its own attempt only
+    makes the taskbar button flash). Spending the right here, on the window
+    handle the primary sent back, is what finally puts the app in front of
+    every other window. No-op on other platforms.
+    """
+    if os.name != "nt" or not hwnd:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        if not user32.IsWindow(hwnd):
+            return False
+        # The primary restores the window before answering; guard against a
+        # race where it is somehow still iconic when we get here.
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+        user32.SetActiveWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
 def _force_window_foreground_macos(widget) -> bool:
     """macOS counterpart of :func:`force_window_foreground`.
 

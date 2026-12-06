@@ -45,6 +45,9 @@ _logger = logging.getLogger("wol_app.single_instance")
 
 #: Command a secondary instance sends to ask the primary to raise its window.
 RAISE_COMMAND = b"RAISE"
+#: Reply prefix the primary sends once it has restored its window; followed
+#: by a space and the hex of the native window handle when known.
+RAISED_REPLY = b"RAISED"
 
 # The secondary keeps trying for ~1.5 s total: right after a fresh install
 # the primary can still be busy (AV scan, first-run config write) when its
@@ -53,6 +56,7 @@ _CONNECT_ATTEMPTS = 5
 _CONNECT_TIMEOUT_MS = 300
 _READY_READ_MS = 250
 _WRITE_TIMEOUT_MS = 1000
+_REPLY_TIMEOUT_MS = 900
 
 
 def instance_key(config_path: str | Path) -> str:
@@ -76,8 +80,16 @@ class SingleInstanceGuard:
 
     # ── Public API ───────────────────────────────────────────────────────
 
-    def set_raise_handler(self, handler: Callable[[], None]) -> None:
-        """Register the callback invoked when a second launch asks to raise."""
+    def set_raise_handler(
+            self, handler: Callable[[], "int | None"]) -> None:
+        """Register the callback invoked when a second launch asks to raise.
+
+        The handler may return the window's native handle (``winId()``);
+        it is sent back to the requesting instance so that process — still
+        holding the foreground right Windows grants to a user-launched app —
+        can bring the restored window to the front (see
+        :func:`wol_app.utils.set_foreign_window_foreground`).
+        """
         self._raise_handler = handler
 
     def release(self) -> None:
@@ -125,12 +137,35 @@ class SingleInstanceGuard:
             conn.waitForReadyRead(_READY_READ_MS)
             data = bytes(conn.readAll())
             if RAISE_COMMAND in data and self._raise_handler is not None:
-                self._raise_handler()
+                hwnd = self._raise_handler()
+                self._answer_raise(conn, hwnd)
         except Exception:  # never let a raise request crash the app
             _logger.exception("Error while handling a raise request")
         finally:
             conn.disconnectFromServer()
             conn.deleteLater()
+
+    @staticmethod
+    def _answer_raise(conn: QLocalSocket, hwnd: object) -> None:
+        """Tell the requesting instance the window is back, and where it is.
+
+        The primary owns the window but not the FOREGROUND right (it runs
+        in the background, so its own ``SetForegroundWindow`` is routinely
+        denied — only the taskbar button flashes). The requesting process,
+        having just been launched by the user, still holds that right, so
+        it performs the final raise using the handle sent here.
+        """
+        reply = bytearray(RAISED_REPLY)
+        try:
+            if hwnd:
+                reply += b" " + format(int(hwnd), "x").encode("ascii")
+        except (TypeError, ValueError):
+            pass
+        try:
+            conn.write(bytes(reply))
+            conn.waitForBytesWritten(_WRITE_TIMEOUT_MS)
+        except Exception:
+            _logger.debug("Could not answer the raise request", exc_info=True)
 
 
 class _NoopGuard:
@@ -152,6 +187,7 @@ def _notify_running_instance(server_name: str) -> bool:
             try:
                 sock.write(RAISE_COMMAND)
                 sock.waitForBytesWritten(_WRITE_TIMEOUT_MS)
+                _apply_raise_reply(sock)
             finally:
                 sock.disconnectFromServer()
                 sock.deleteLater()
@@ -161,6 +197,34 @@ def _notify_running_instance(server_name: str) -> bool:
         if error == QLocalSocket.LocalSocketError.ServerNotFoundError:
             return False  # no server to notify — nothing more to try
     return False
+
+
+def _apply_raise_reply(sock: QLocalSocket) -> None:
+    """Use OUR foreground right on the primary's restored window.
+
+    After answering ``RAISED <hex-hwnd>`` the primary has shown the window,
+    but bringing it in front of everything else is exactly the call Windows
+    denies a background process — while THIS process (just launched by the
+    user) still holds the foreground right granted at process creation. So
+    the final ``SetForegroundWindow`` runs here, on the handle the primary
+    sent back. No reply (older primary, busy primary) simply means the
+    primary's own raise attempt stands as it is.
+    """
+    if not sock.waitForReadyRead(_REPLY_TIMEOUT_MS):
+        return
+    data = bytes(sock.readAll()).strip()
+    if not data.startswith(RAISED_REPLY):
+        return
+    parts = data.split()
+    if len(parts) < 2:
+        return
+    try:
+        hwnd = int(parts[1], 16)
+    except ValueError:
+        return
+    from wol_app.utils import set_foreign_window_foreground
+
+    set_foreign_window_foreground(hwnd)
 
 
 def _as_primary(app: Any, lock: QLockFile, server_name: str) -> SingleInstanceGuard:

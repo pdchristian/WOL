@@ -768,16 +768,23 @@ class ModernMainWindow(QMainWindow):
         if self._tray is not None:
             self._tray.hide()
 
-    def bring_to_front(self) -> None:
+    def bring_to_front(self) -> int | None:
         """Restore and focus the window (single-instance raise request).
 
         ``activateWindow()`` alone fails while the process is backgrounded
         (Windows foreground lock — only the taskbar button flashes; macOS
         keeps the window miniaturised in the Dock), so the platform
-        force-foreground helper is applied as well.
+        force-foreground helper is applied as well. The native window
+        handle is returned to the guard, which forwards it to the
+        (user-launched) secondary instance — that process still holds the
+        foreground right and performs the final raise with it.
         """
         self._show_from_tray()
         force_window_foreground(self)
+        try:
+            return int(self.winId()) or None
+        except Exception:
+            return None
 
     def _show_from_tray(self) -> None:
         """Restore the window from the notification area.

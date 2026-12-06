@@ -136,6 +136,103 @@ class TestPrimarySecondary:
         probe.unlock()
 
 
+class _FakeConn:
+    """QLocalSocket stand-in capturing what the primary answers."""
+
+    def __init__(self):
+        self.written = b""
+
+    def write(self, data):
+        self.written += bytes(data)
+        return len(data)
+
+    def waitForBytesWritten(self, msecs):  # noqa: N802 (Qt naming)
+        return True
+
+
+class _FakeReplySock:
+    """QLocalSocket stand-in with scripted reply availability."""
+
+    def __init__(self, payload, readable=True):
+        self._payload = payload
+        self._readable = readable
+
+    def waitForReadyRead(self, msecs):  # noqa: N802 (Qt naming)
+        return self._readable
+
+    def readAll(self):  # noqa: N802 (Qt naming)
+        return self._payload
+
+
+class TestRaiseReplyHandoff:
+    """Windows foreground fix: the primary answers ``RAISED <hex-hwnd>``
+    so the (user-launched, foreground-right-holding) secondary can bring
+    the restored window to the front itself."""
+
+    def test_answer_carries_the_window_handle(self):
+        conn = _FakeConn()
+        SingleInstanceGuard._answer_raise(conn, 0xABCDEF)
+        assert conn.written == b"RAISED abcdef"
+
+    def test_answer_without_handle_stays_plain(self):
+        conn = _FakeConn()
+        SingleInstanceGuard._answer_raise(conn, None)
+        assert conn.written == b"RAISED"
+
+    def test_answer_survives_unparsable_handle(self):
+        conn = _FakeConn()
+        SingleInstanceGuard._answer_raise(conn, "not-a-handle")
+        assert conn.written == b"RAISED"
+
+    def test_apply_reply_delegates_to_foreground_helper(self, monkeypatch):
+        import wol_app.utils as utils
+
+        calls: list[int] = []
+        monkeypatch.setattr(
+            utils, "set_foreign_window_foreground",
+            lambda hwnd: calls.append(hwnd) or True)
+        single_instance._apply_raise_reply(_FakeReplySock(b"RAISED abcdef\n"))
+        assert calls == [0xABCDEF]
+
+    def test_apply_reply_ignores_missing_or_bad_handle(self, monkeypatch):
+        import wol_app.utils as utils
+
+        calls: list[int] = []
+        monkeypatch.setattr(
+            utils, "set_foreign_window_foreground",
+            lambda hwnd: calls.append(hwnd) or True)
+        single_instance._apply_raise_reply(_FakeReplySock(b"RAISED"))
+        single_instance._apply_raise_reply(_FakeReplySock(b"RAISED zz"))
+        single_instance._apply_raise_reply(_FakeReplySock(b"", readable=False))
+        single_instance._apply_raise_reply(_FakeReplySock(b"GARBAGE 12"))
+        assert calls == []
+
+    def test_handler_return_value_is_the_forwarded_handle(
+            self, qapp, config, locking, monkeypatch):
+        """A window handler returning its handle reaches the helper."""
+        import wol_app.utils as utils
+
+        calls: list[int] = []
+        monkeypatch.setattr(
+            utils, "set_foreign_window_foreground",
+            lambda hwnd: calls.append(hwnd) or True)
+        primary = ensure_primary_instance(qapp, config)
+        try:
+            primary.set_raise_handler(lambda: 0xABCDEF)
+            # In-process the reply cannot arrive before the event loop
+            # runs — shrink the wait so the secondary does not stall.
+            monkeypatch.setattr(single_instance, "_REPLY_TIMEOUT_MS", 50)
+            assert ensure_primary_instance(qapp, config) is None
+            conn = _FakeConn()
+            primary._answer_raise(conn, 0xABCDEF)  # what the handler returned
+            assert conn.written == b"RAISED abcdef"
+            single_instance._apply_raise_reply(
+                _FakeReplySock(conn.written))
+            assert calls == [0xABCDEF]
+        finally:
+            primary.release()
+
+
 class _FakeLock:
     """QLockFile stand-in with scripted tryLock behaviour."""
 
