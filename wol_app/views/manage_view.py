@@ -47,6 +47,7 @@ from wol_app.app_core import (
     StatusWorker,
     _track_thread,
     release_finished_thread,
+    retire_thread,
 )
 from wol_app.device_io import export_devices, import_devices
 from wol_app.inference_probe import (
@@ -1364,4 +1365,7 @@ class ManageView(QWidget):
                        self._infer_thread):
             if thread is not None and thread.isRunning():
                 thread.quit()
-                thread.wait(2000)
+                if not thread.wait(2000):
+                    # Keep the wrapper alive until the OS thread ends —
+                    # destroying a running QThread is a qFatal + abort.
+                    retire_thread(thread)

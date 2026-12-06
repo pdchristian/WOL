@@ -38,6 +38,12 @@ _MIN_PROTOCOL_OS = 8
 #: batch run waits minutes) must not turn into minutes of connect retries.
 _MAX_CONNECT_S = 6.0
 
+#: Smallest slice one address may use when a name has several candidates.
+#: Without it a single black-holed address (a stale DHCP lease that Fritz!Box
+#: still publishes) eats the whole budget and the live address is never
+#: reached — the dashboard then shows a running machine as offline.
+_MIN_CONNECT_ATTEMPT_S = 1.5
+
 
 def _is_numeric_host(host: str) -> bool:
     """True when *host* is already an IPv4/IPv6 literal (no lookup needed)."""
@@ -48,6 +54,15 @@ def _is_numeric_host(host: str) -> bool:
         except (OSError, ValueError):
             continue
     return False
+
+
+def _is_ipv4(addr: str) -> bool:
+    """True for a dotted-quad literal (``inet_pton`` rejects names)."""
+    try:
+        socket.inet_pton(socket.AF_INET, addr)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _connect(ip: str, port: int, timeout: float) -> socket.socket:
@@ -64,7 +79,20 @@ def _connect(ip: str, port: int, timeout: float) -> socket.socket:
     Resolving once up front and sharing one deadline bounds the whole connect
     phase to *timeout* (capped at :data:`_MAX_CONNECT_S`); the remaining time
     is what each attempt may use, and an unresolvable name falls back to the
-    plain address so the caller still gets the usual error message.
+    plain address so the caller still gets the usual error message. Two extra
+    rules keep a *reachable* host from being reported offline:
+
+    * **IPv4 candidates first.** Every WOL Host Service listens on
+      ``0.0.0.0`` (IPv4 only — the macOS variant reuses the Linux core), while
+      a Fritz!Box name also publishes AAAA records that the target's firewall
+      never answers. ``getaddrinfo`` sorts those AAAA records in front, so an
+      unordered sweep burned the entire budget on addresses that can never
+      accept the connection and never reached the working IPv4 one (same
+      lesson as ``WOLEngine.check_device_status``, which pings IPv4 only).
+    * **A fair share per candidate.** Each address gets at least
+      :data:`_MIN_CONNECT_ATTEMPT_S` of what is left (or everything that is
+      left when it is the last one), so a black-holed stale lease cannot
+      starve the live address that follows it.
     """
     deadline = time.monotonic() + min(max(timeout, 0.1), _MAX_CONNECT_S)
     targets = [ip]
@@ -75,15 +103,27 @@ def _connect(ip: str, port: int, timeout: float) -> socket.socket:
             infos = []  # resolver failed/hung: let create_connection retry it
         addrs = list(dict.fromkeys(info[4][0] for info in infos))
         if addrs:
-            targets = addrs
+            v4 = [addr for addr in addrs if _is_ipv4(addr)]
+            if v4:
+                # IPv6 stays at the end as a fallback (a future dual-stack
+                # host), but never in front of an address the service can
+                # actually answer on.
+                targets = v4 + [a for a in addrs if a not in v4]
+            else:
+                targets = addrs
     last_error: OSError | None = None
-    for addr in targets:
+    total = len(targets)
+    for index, addr in enumerate(targets):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             last_error = TimeoutError("Connection timed out")
             break
+        attempt = remaining
+        if index < total - 1:
+            share = max(_MIN_CONNECT_ATTEMPT_S, remaining / (total - index))
+            attempt = min(remaining, share)
         try:
-            return socket.create_connection((addr, port), timeout=remaining)
+            return socket.create_connection((addr, port), timeout=attempt)
         except OSError as e:
             last_error = e
     if last_error is None:

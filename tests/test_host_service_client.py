@@ -311,6 +311,84 @@ class TestConnectDeadline(unittest.TestCase):
         self.assertTrue(ok, msg)
         resolver.assert_not_called()
 
+    def test_ipv4_candidates_are_tried_first(self):
+        """A Fritz!Box name publishes AAAA records a firewall never answers.
+
+        The host service listens on 0.0.0.0 (IPv4) only, so an unordered
+        sweep burned the whole connect budget on unreachable IPv6 addresses
+        and a running machine showed as offline in the dashboard.
+        """
+        infos = _addr_infos("2001:db8::1", "fd00::1", "192.0.2.5")
+        seen: list = []
+
+        def _probe(address, timeout=None):
+            addr = str(address[0])
+            seen.append(addr)
+            if ":" in addr:
+                raise socket.timeout
+            return _fake_socket_responding({"status": "ok", "message": "ok"})
+
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo", return_value=infos,
+        ), mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            side_effect=_probe,
+        ):
+            ok, msg = send_host_command("x15.fritz.box", "status", "u", "p",
+                                        timeout=8.0)
+        self.assertTrue(ok, msg)
+        self.assertEqual(seen, ["192.0.2.5"], "IPv6 in front starves the live IPv4")
+
+    def test_ipv6_only_host_is_still_probed(self):
+        """No A record at all: the IPv6 candidates keep their chance."""
+        infos = _addr_infos("2001:db8::1")
+        seen: list = []
+
+        def _probe(address, timeout=None):
+            seen.append(str(address[0]))
+            return _fake_socket_responding({"status": "ok", "message": "ok"})
+
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo", return_value=infos,
+        ), mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            side_effect=_probe,
+        ):
+            ok, msg = send_host_command("v6only.host", "status", "u", "p")
+        self.assertTrue(ok, msg)
+        self.assertEqual(seen, ["2001:db8::1"])
+
+    def test_stale_candidate_gets_only_a_share_of_the_budget(self):
+        """A black-holed stale lease must not consume the whole deadline.
+
+        Fritz!Box often lists an old DHCP lease next to the current address;
+        connecting to it hangs until the timeout, so each candidate needs its
+        own slice for the live one behind it to be reached at all.
+        """
+        infos = _addr_infos("192.0.2.9", "192.0.2.5")
+        calls: list = []
+
+        def _probe(address, timeout=None):
+            addr = str(address[0])
+            calls.append((addr, timeout))
+            if addr.endswith(".9"):
+                time.sleep(timeout or 0)  # black-holed: burns its whole slice
+                raise socket.timeout
+            return _fake_socket_responding({"status": "ok", "message": "ok"})
+
+        with mock.patch(
+            "wol_app.host_service_client.socket.getaddrinfo", return_value=infos,
+        ), mock.patch(
+            "wol_app.host_service_client.socket.create_connection",
+            side_effect=_probe,
+        ):
+            ok, msg = send_host_command("blade-18.fritz.box", "status", "u", "p",
+                                        timeout=3.0)
+        self.assertTrue(ok, msg)
+        self.assertEqual([addr for addr, _ in calls], ["192.0.2.9", "192.0.2.5"])
+        self.assertLess(calls[0][1], 3.0, "first attempt ate the whole budget")
+        self.assertGreaterEqual(calls[0][1], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

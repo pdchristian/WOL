@@ -50,6 +50,7 @@ from wol_app.app_core import (
     OsDetectWorker,
     StatusWorker,
     release_finished_thread,
+    retire_thread,
 )
 from wol_app.inference_probe import watch_signature
 from wol_app.metrics_worker import InferenceSweepWorker
@@ -1696,23 +1697,24 @@ class DevicesView(QWidget):
         """Cancel background work on window close (mirrors ManageView)."""
         self._timer.stop()
         self._inference_timer.stop()
-        if self._status_worker is not None:
-            self._status_worker.cancel()
-        if self._status_thread is not None and self._status_thread.isRunning():
-            self._status_thread.quit()
-            self._status_thread.wait(2000)
+        for worker_attr, thread_attr in (("_status_worker", "_status_thread"),
+                                         ("_os_worker", "_os_thread"),
+                                         ("_inference_worker", "_inference_thread")):
+            worker = getattr(self, worker_attr, None)
+            thread = getattr(self, thread_attr, None)
+            if worker is not None:
+                worker.cancel()
+            if thread is not None and thread.isRunning():
+                thread.quit()
+                if not thread.wait(2000):
+                    # The view is going away, so nothing else holds this
+                    # QThread any more. Parking it keeps the wrapper alive
+                    # until the OS thread ends — otherwise the interpreter
+                    # destroys a running QThread at shutdown and Qt answers
+                    # with qFatal + abort (0xC0000409, no traceback).
+                    retire_thread(thread, worker)
         # The platform sweep is started by the CONSTRUCTOR (detect_missing_platforms),
         # so it is already running before the view is ever shown. Leaving it
         # alive means its ``finished`` signal still points at a deleted view —
         # the wrapper is then collected while the C++ side is gone, which
         # crashes the process (0xC0000409) instead of warning.
-        if self._os_worker is not None:
-            self._os_worker.cancel()
-        if self._os_thread is not None and self._os_thread.isRunning():
-            self._os_thread.quit()
-            self._os_thread.wait(2000)
-        if self._inference_worker is not None:
-            self._inference_worker.cancel()
-        if self._inference_thread is not None and self._inference_thread.isRunning():
-            self._inference_thread.quit()
-            self._inference_thread.wait(2000)

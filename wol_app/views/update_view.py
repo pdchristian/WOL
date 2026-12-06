@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from wol_app import __version__
-from wol_app.app_core import HEADLESS_MODE, release_finished_thread
+from wol_app.app_core import HEADLESS_MODE, release_finished_thread, retire_thread
 from wol_app.modern_theme import app_icon_pixmap
 from wol_app.translations import Translations
 from wol_app.update_dialog import UpdateAvailableDialog
@@ -217,7 +217,10 @@ class UpdateView(QWidget):
         """Stop a running check thread (called from the window's closeEvent)."""
         if self._check_thread is not None and self._check_thread.isRunning():
             self._check_thread.quit()
-            self._check_thread.wait(2000)
+            if not self._check_thread.wait(2000):
+                # Park the wrapper: dropping the last reference to a running
+                # QThread makes Qt abort the process (see app_core).
+                retire_thread(self._check_thread, self._check_worker)
 
     # ── Language ─────────────────────────────────────────────────────────
 

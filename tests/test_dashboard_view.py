@@ -1,5 +1,8 @@
 """Tests for the device dashboard view (metrics display + batch library)."""
 
+import gc
+import time
+
 import pytest
 
 from wol_app.config import ConfigManager
@@ -7,7 +10,7 @@ from wol_app.translations import Translations
 
 pytest.importorskip("PyQt6")
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, Qt  # noqa: E402
+from PyQt6.QtCore import QPoint, QPointF, QRect, Qt, QThread  # noqa: E402
 from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
     QAbstractItemView,
@@ -1605,3 +1608,99 @@ class TestBatchRunConfirm:
         img = v.batch_list.viewport().grab().toImage()
         assert img.height() > 0
         v.cancel_workers()
+
+
+class _BusyThread(QThread):
+    """A QThread that ignores quit() for a while — the join must time out."""
+
+    def __init__(self, seconds: float) -> None:
+        super().__init__()
+        self._seconds = seconds
+
+    def run(self) -> None:
+        time.sleep(self._seconds)
+
+
+class _StubWorkerObj:
+    """MetricsWorker stand-in recording the cancel()."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+class TestWorkerLifetime:
+    """Switching devices must never destroy a running QThread.
+
+    Qt answers that with ``qFatal("QThread: Destroyed while thread is still
+    running")`` + ``abort()`` — the app dies with no Python traceback
+    (Windows 0xC0000409 / "Critical program termination initiated"). It
+    happens when a slow host keeps the poll alive past the join budget: the
+    view clears its attribute, the only remaining references are inside the
+    thread's own ``finished`` connection (a cycle), and the garbage collector
+    breaks it mid-flight.
+    """
+
+    def test_join_timeout_parks_the_thread(self, view, tmp_config):
+        from wol_app import app_core
+
+        _, dev_id = tmp_config
+        view.set_device(dev_id)
+        thread = _BusyThread(2.4)
+        thread.start()
+        try:
+            view._metrics_thread = thread
+            worker = _StubWorkerObj()
+            view._metrics_worker = worker
+            before = app_core.pending_retirements()
+
+            view._stop_metrics_worker()
+
+            assert worker.cancelled
+            assert thread.isRunning(), "join should have timed out"
+            assert view._metrics_thread is None
+            assert view._metrics_worker is None
+            # Parked (strong refs kept) instead of dropped on the floor.
+            assert app_core.pending_retirements() == before + 1
+            gc.collect()
+            assert thread.isRunning()  # survived the collection pass
+            assert thread.wait(5000)
+            app_core.release_retired_threads()
+            assert app_core.pending_retirements() == before
+        finally:
+            thread.wait(5000)
+
+    def test_stop_metrics_worker_is_idempotent(self, view, tmp_config):
+        _, dev_id = tmp_config
+        view.set_device(dev_id)
+        view._stop_metrics_worker()
+        view._stop_metrics_worker()
+        assert view._metrics_thread is None
+        assert view._metrics_busy is False
+
+    def test_late_reply_from_a_previous_device_is_ignored(self, view,
+                                                          tmp_config):
+        """A queued reply of a cancelled poll must not paint the new device."""
+        _, dev_id = tmp_config
+        view.set_device(dev_id)
+        worker = _StubWorkerObj()
+        view._metrics_worker = worker
+        view._on_metrics_reply(worker, dict(METRICS))
+        assert view.badge.text() == Translations.tr("status.online")
+
+        # Device switch: _stop_metrics_worker() clears the current worker, so
+        # the previous poll's late answers are no longer attributable.
+        view._metrics_worker = None
+        view._on_metrics_failure(worker, "Connection timed out")
+        assert view.badge.text() == Translations.tr("status.online"), \
+            "a stale failure marked the new device offline"
+        view._on_metrics_reply(worker, dict(METRICS, cpu=99.0))
+        assert view.cards["cpu"].gauge._pct != 99.0
+
+        # The current poll still gets through.
+        current = _StubWorkerObj()
+        view._metrics_worker = current
+        view._on_metrics_failure(current, "Connection timed out")
+        assert view.badge.text() == Translations.tr("status.offline")

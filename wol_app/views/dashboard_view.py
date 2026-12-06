@@ -74,6 +74,18 @@ from wol_app.utils import ip_sort_key
 from wol_app.views.batch_copy_dialog import BatchCopyDialog
 from wol_app.views.shutdown_confirm_dialog import ModernShutdownConfirmDialog
 
+#: How long switching dashboards may block the GUI thread waiting for the
+#: poll of the device being left. A hung connect (unreachable host, blocked
+#: port) keeps that poll busy for its whole socket timeout, so waiting it out
+#: would freeze the window for seconds. Threads still alive afterwards are
+#: parked in :func:`wol_app.app_core.retire_thread` rather than dropped, and
+#: their late replies are ignored — which is what makes a short budget safe.
+JOIN_ON_SWITCH_MS = 250
+
+#: Teardown (window close) waits the full timeout instead: no worker thread
+#: may still be running once the application exits.
+JOIN_ON_SHUTDOWN_MS = 2000
+
 # Ring gauge geometry (prototype .gauge: 86 px, stroke 8)
 GAUGE_SIZE = 86
 GAUGE_STROKE = 8
@@ -1563,8 +1575,8 @@ class DeviceDashboardView(QWidget):
 
     def cancel_workers(self) -> None:
         self._timer.stop()
-        self._stop_metrics_worker()
-        self._stop_batch_worker()
+        self._stop_metrics_worker(JOIN_ON_SHUTDOWN_MS)
+        self._stop_batch_worker(JOIN_ON_SHUTDOWN_MS)
 
     # ── Lifecycle: pause polling while hidden ────────────────────────────
 
@@ -1617,8 +1629,15 @@ class DeviceDashboardView(QWidget):
         thread = QThread()
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
-        worker.metrics_ready.connect(self._on_metrics)
-        worker.failed.connect(self._on_metrics_failed)
+        # Reply handlers check WHICH poll answered: ``run()`` suppresses its
+        # signal once cancelled, but a reply can already be queued in the GUI
+        # event loop when a device switch cancels it. Delivering that late
+        # answer would paint the previous host's metrics (or its offline
+        # badge) into the freshly opened dashboard.
+        worker.metrics_ready.connect(
+            lambda data, w=worker: self._on_metrics_reply(w, data))
+        worker.failed.connect(
+            lambda message, w=worker: self._on_metrics_failure(w, message))
         worker.metrics_ready.connect(thread.quit)
         worker.failed.connect(thread.quit)
         # Capture thread *and* worker: a stale poll finishing late must not
@@ -1641,15 +1660,45 @@ class DeviceDashboardView(QWidget):
         self._metrics_thread = None
         self._metrics_worker = None
 
-    def _stop_metrics_worker(self) -> None:
+    def _stop_metrics_worker(self,
+                            join_ms: int = JOIN_ON_SWITCH_MS) -> None:
         # cancel() closes the in-flight socket so a blocked recv() aborts and
         # run() returns; then the thread's event loop can quit and be joined.
-        if self._metrics_worker is not None:
-            self._metrics_worker.cancel()
-        if self._metrics_thread is not None:
-            self._metrics_thread.quit()
-            self._metrics_thread.wait(2000)
+        worker, thread = self._metrics_worker, self._metrics_thread
+        self._metrics_worker = None
+        self._metrics_thread = None
+        if worker is not None:
+            worker.cancel()
+        if thread is not None:
+            thread.quit()
+            if not thread.wait(join_ms):
+                # Join timed out — a request to a slow host (a name with
+                # several unreachable DNS records) outlives the budget. The
+                # attribute is already cleared, so the only references left
+                # to this QThread are the ones inside its own ``finished``
+                # connection: a reference cycle the garbage collector is free
+                # to break, which would destroy the QThread while its OS
+                # thread is still running. Qt answers that with
+                # qFatal("QThread: Destroyed while thread is still running")
+                # followed by abort() — a hard crash without a Python
+                # traceback (seen when switching dashboards quickly).
+                # ``retire_thread`` parks it until the OS thread really ends.
+                retire_thread(thread, worker)
         self._metrics_busy = False
+
+    def _on_metrics_reply(self, worker: "MetricsWorker | None",
+                          data: dict) -> None:
+        """``metrics_ready`` relay — only the current poll may paint."""
+        if worker is not self._metrics_worker:
+            return
+        self._on_metrics(data)
+
+    def _on_metrics_failure(self, worker: "MetricsWorker | None",
+                            message: str) -> None:
+        """``failed`` relay — only the current poll may report offline."""
+        if worker is not self._metrics_worker:
+            return
+        self._on_metrics_failed(message)
 
     def _on_metrics(self, data: dict) -> None:
         if not self._metrics_ok:
@@ -2259,8 +2308,12 @@ class DeviceDashboardView(QWidget):
         thread = QThread()
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
-        worker.batch_finished.connect(self._on_batch_finished)
-        worker.failed.connect(self._on_batch_failed)
+        # The relays drop answers of a run that was cancelled by a device
+        # switch: its output belongs to another dashboard.
+        worker.batch_finished.connect(
+            lambda result, w=worker: self._on_batch_reply(w, result))
+        worker.failed.connect(
+            lambda message, w=worker: self._on_batch_failure(w, message))
         worker.batch_finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
         # No deleteLater() for the thread or the worker moved into it; both are
@@ -2281,14 +2334,35 @@ class DeviceDashboardView(QWidget):
         self._batch_worker = None
         self._update_run_enabled()
 
-    def _stop_batch_worker(self) -> None:
+    def _stop_batch_worker(self,
+                           join_ms: int = JOIN_ON_SWITCH_MS) -> None:
         # cancel() closes the in-flight socket so the batch request aborts and
         # the thread can be joined (see _stop_metrics_worker).
-        if self._batch_worker is not None:
-            self._batch_worker.cancel()
-        if self._batch_thread is not None:
-            self._batch_thread.quit()
-            self._batch_thread.wait(2000)
+        worker, thread = self._batch_worker, self._batch_thread
+        self._batch_worker = None
+        self._batch_thread = None
+        if worker is not None:
+            worker.cancel()
+        if thread is not None:
+            thread.quit()
+            if not thread.wait(join_ms):
+                # Park instead of dropping the last reference to a running
+                # QThread — same abort as described in _stop_metrics_worker.
+                retire_thread(thread, worker)
+
+    def _on_batch_reply(self, worker: "BatchWorker | None",
+                        result: dict) -> None:
+        """``batch_finished`` relay — only the current run may report."""
+        if worker is not self._batch_worker:
+            return
+        self._on_batch_finished(result)
+
+    def _on_batch_failure(self, worker: "BatchWorker | None",
+                          message: str) -> None:
+        """``failed`` relay — only the current run may report."""
+        if worker is not self._batch_worker:
+            return
+        self._on_batch_failed(message)
 
     def _on_batch_finished(self, result: dict) -> None:
         stdout = str(result.get("stdout", ""))
