@@ -23,6 +23,19 @@
   #define AppVersion "2.7.2"
 #endif
 
+; UI test build: run iscc /DTestBuild=1 to get an unelevated copy under a
+; separate file name (never ship/patch this one - it is for page layout
+; screenshots only; remove it with Stop-Process, no install state is touched).
+#ifdef TestBuild
+  #define PrivLevel "lowest"
+  #define OutBase "Wake-on-LAN Manager WinInstaller TEST"
+  #define MutexName "WakeOnLANManagerSetupMutexTEST"
+#else
+  #define PrivLevel "admin"
+  #define OutBase "Wake-on-LAN Manager WinInstaller"
+  #define MutexName "WakeOnLANManagerSetupMutex"
+#endif
+
 [Setup]
 ; A stable AppId is required so Inno recognizes previous installs (reinstall).
 AppId={{A7F3C21D-9B6E-4A7F-8C2D-1E5F6A7B8C9D}
@@ -40,15 +53,15 @@ DefaultGroupName=Wake-on-LAN Manager
 UninstallDisplayName=Wake-on-LAN Manager
 UninstallDisplayIcon={app}\icon.ico
 ; Install for all users with elevation (matches the old installer).
-PrivilegesRequired=admin
+PrivilegesRequired={#PrivLevel}
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist
-OutputBaseFilename=Wake-on-LAN Manager WinInstaller
+OutputBaseFilename={#OutBase}
 ; Same icon as uninstall.exe: plain app icon. The admin shield is added by
 ; Windows automatically because the manifest (patched by
 ; patch_setup_manifest.ps1) declares requireAdministrator.
 SetupIconFile=icon.ico
-SetupMutex=WakeOnLANManagerSetupMutex
+SetupMutex={#MutexName}
 WizardStyle=modern
 ; Four-language wizard: always show the language picker. The preselected
 ; entry follows the OS UI language; if it does not match a bundled language,
@@ -240,8 +253,11 @@ var
   RbFresh: TRadioButton;
   CfgEdit: TNewEdit;
   CfgBrowse: TNewButton;
-  CfgNote: TLabel;
-  CfgInfo: TLabel;
+  CfgNote: TNewStaticText;
+  CfgInfo: TNewStaticText;
+  DescKeep: TNewStaticText;
+  DescImport: TNewStaticText;
+  DescFresh: TNewStaticText;
   AutoCfgPath: String;   // '{src}\devices.json' when it exists, else ''
   SelMode: String;       // 'keep' | 'import' | 'fresh'
   SelPath: String;       // devices.json path for 'import'
@@ -250,6 +266,46 @@ var
 function HasExistingInstall: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\Wake-on-LAN Manager.exe'));
+end;
+
+// A wrapping label with an empty caption collapses to height 0; keep a
+// minimum one-line height so the gaps between the blocks stay stable.
+function CfgRowHeight(Lbl: TNewStaticText): Integer;
+begin
+  Result := Lbl.Height;
+  if Result < ScaleY(15) then
+    Result := ScaleY(15);
+end;
+
+// Flow the page top-down. The three description labels AND CfgNote/CfgInfo
+// can occupy 1..n lines depending on language, DPI and (for CfgInfo) the
+// selected path length, so no fixed Top values can be used - the wrapped
+// text would be clipped (that was the invisible "behalten Passwort und
+// API-Key." line). The whole column is repositioned whenever a caption
+// changes.
+procedure LayoutCfgControls;
+var
+  Y: Integer;
+begin
+  Y := ScaleY(4);
+  RbKeep.Top := Y;
+  Y := Y + ScaleY(20);                      // radio row
+  DescKeep.Top := Y;
+  Y := Y + CfgRowHeight(DescKeep) + ScaleY(10);
+  RbImport.Top := Y;
+  Y := Y + ScaleY(20);                      // radio row
+  DescImport.Top := Y;
+  Y := Y + CfgRowHeight(DescImport) + ScaleY(6);
+  CfgNote.Top := Y;
+  Y := Y + CfgRowHeight(CfgNote) + ScaleY(8);
+  CfgEdit.Top := Y;
+  CfgBrowse.Top := Y - ScaleY(1);
+  Y := Y + CfgEdit.Height + ScaleY(6);
+  CfgInfo.Top := Y;
+  Y := Y + CfgRowHeight(CfgInfo) + ScaleY(14);
+  RbFresh.Top := Y;
+  Y := Y + ScaleY(20);                      // radio row
+  DescFresh.Top := Y;
 end;
 
 procedure UpdateCfgInfo;
@@ -274,6 +330,7 @@ begin
   end
   else
     CfgInfo.Caption := '';
+  LayoutCfgControls;
 end;
 
 procedure CfgModeChanged(Sender: TObject);
@@ -368,9 +425,24 @@ begin
     Result := True;
 end;
 
+// Build a wrapping description label for the config page. TNewStaticText
+// instead of TLabel: TLabel's VCL word wrap collapses the width to ~3 px
+// when AutoSize is on, and with AutoSize off the label keeps a fixed
+// one-line height and silently clips the second wrapped line. TNewStaticText
+// keeps the width and auto-fits the height to the wrapped caption - but the
+// order matters: AutoSize on, WordWrap on, Width set, Caption assigned LAST
+// (assigning the Caption before the Width leaves a stale height behind).
+function MakeCfgLabel(Page: TWizardPage): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(Page);
+  Result.Parent := Page.Surface;
+  Result.AutoSize := True;
+  Result.WordWrap := True;
+  Result.Left := ScaleX(24);
+  Result.Width := Page.SurfaceWidth - ScaleX(24);
+end;
+
 procedure InitializeWizard;
-var
-  Desc: TLabel;
 begin
   // Extract the installer helper to {tmp} so it can be run as a custom action.
   ExtractTemporaryFile('installer.exe');
@@ -394,102 +466,61 @@ begin
   RbKeep := TRadioButton.Create(CfgPage);
   RbKeep.Parent := CfgPage.Surface;
   RbKeep.Left := 0;
-  RbKeep.Top := ScaleY(4);
   RbKeep.Width := CfgPage.SurfaceWidth;
   RbKeep.Caption := ExpandConstant('{cm:cfg_keep}');
   RbKeep.Checked := (SelMode = 'keep');
   RbKeep.OnClick := @CfgModeChanged;
 
-  Desc := TLabel.Create(CfgPage);
-  Desc.Parent := CfgPage.Surface;
-  // AutoSize must be turned off BEFORE WordWrap/Width: switching WordWrap on
-  // while AutoSize is still True makes VCL re-fit the label and it collapses
-  // to ~3 px (only one character of the description stays visible).
-  Desc.AutoSize := False;
-  Desc.WordWrap := True;
-  Desc.Left := ScaleX(24);
-  Desc.Top := ScaleY(24);
-  Desc.Width := CfgPage.SurfaceWidth - ScaleX(24);
-  Desc.Height := ScaleY(20);
-  Desc.Font.Color := clGray;
-  Desc.Caption := ExpandConstant('{cm:cfg_keep_desc}');
+  DescKeep := MakeCfgLabel(CfgPage);
+  DescKeep.Font.Color := clGray;
+  DescKeep.Caption := ExpandConstant('{cm:cfg_keep_desc}');
 
   RbImport := TRadioButton.Create(CfgPage);
   RbImport.Parent := CfgPage.Surface;
   RbImport.Left := 0;
-  RbImport.Top := ScaleY(54);
   RbImport.Width := CfgPage.SurfaceWidth;
   RbImport.Caption := ExpandConstant('{cm:cfg_import}');
   RbImport.Checked := (SelMode = 'import');
   RbImport.OnClick := @CfgModeChanged;
 
-  Desc := TLabel.Create(CfgPage);
-  Desc.Parent := CfgPage.Surface;
-  Desc.AutoSize := False;
-  Desc.WordWrap := True;
-  Desc.Left := ScaleX(24);
-  Desc.Top := ScaleY(74);
-  Desc.Width := CfgPage.SurfaceWidth - ScaleX(24);
-  Desc.Height := ScaleY(20);
-  Desc.Font.Color := clGray;
-  Desc.Caption := ExpandConstant('{cm:cfg_import_desc}');
+  DescImport := MakeCfgLabel(CfgPage);
+  DescImport.Font.Color := clGray;
+  DescImport.Caption := ExpandConstant('{cm:cfg_import_desc}');
 
-  CfgNote := TLabel.Create(CfgPage);
-  CfgNote.Parent := CfgPage.Surface;
-  CfgNote.AutoSize := False;
-  CfgNote.WordWrap := True;
-  CfgNote.Left := ScaleX(24);
-  CfgNote.Top := ScaleY(94);
-  CfgNote.Width := CfgPage.SurfaceWidth - ScaleX(24);
-  CfgNote.Height := ScaleY(20);
+  CfgNote := MakeCfgLabel(CfgPage);
 
   CfgEdit := TNewEdit.Create(CfgPage);
   CfgEdit.Parent := CfgPage.Surface;
   CfgEdit.Left := ScaleX(24);
-  CfgEdit.Top := ScaleY(118);
   CfgEdit.Width := CfgPage.SurfaceWidth - ScaleX(120);
   CfgEdit.Text := SelPath;
 
   CfgBrowse := TNewButton.Create(CfgPage);
   CfgBrowse.Parent := CfgPage.Surface;
   CfgBrowse.Left := CfgPage.SurfaceWidth - ScaleX(92);
-  CfgBrowse.Top := ScaleY(117);
   CfgBrowse.Width := ScaleX(90);
   CfgBrowse.Height := ScaleY(25);
   CfgBrowse.Caption := ExpandConstant('{cm:cfg_browse}');
   CfgBrowse.OnClick := @CfgBrowseClick;
 
-  CfgInfo := TLabel.Create(CfgPage);
-  CfgInfo.Parent := CfgPage.Surface;
-  CfgInfo.AutoSize := False;
-  CfgInfo.WordWrap := True;
-  CfgInfo.Left := ScaleX(24);
-  CfgInfo.Top := ScaleY(148);
-  CfgInfo.Width := CfgPage.SurfaceWidth - ScaleX(24);
-  CfgInfo.Height := ScaleY(20);
+  CfgInfo := MakeCfgLabel(CfgPage);
 
   RbFresh := TRadioButton.Create(CfgPage);
   RbFresh.Parent := CfgPage.Surface;
   RbFresh.Left := 0;
-  RbFresh.Top := ScaleY(180);
   RbFresh.Width := CfgPage.SurfaceWidth;
   RbFresh.Caption := ExpandConstant('{cm:cfg_fresh}');
   RbFresh.Checked := (SelMode = 'fresh');
   RbFresh.OnClick := @CfgModeChanged;
 
-  Desc := TLabel.Create(CfgPage);
-  Desc.Parent := CfgPage.Surface;
-  Desc.AutoSize := False;
-  Desc.WordWrap := True;
-  Desc.Left := ScaleX(24);
-  Desc.Top := ScaleY(200);
-  Desc.Width := CfgPage.SurfaceWidth - ScaleX(24);
-  Desc.Height := ScaleY(20);
-  Desc.Font.Color := clGray;
-  Desc.Caption := ExpandConstant('{cm:cfg_fresh_desc}');
+  DescFresh := MakeCfgLabel(CfgPage);
+  DescFresh.Font.Color := clGray;
+  DescFresh.Caption := ExpandConstant('{cm:cfg_fresh_desc}');
 
   CfgEdit.Enabled := RbImport.Checked;
   CfgBrowse.Enabled := RbImport.Checked;
+  // Sets the CfgNote/CfgInfo captions and lays the column out - their
+  // captions change height dynamically, so this also does the first layout.
   UpdateCfgInfo;
 end;
 
