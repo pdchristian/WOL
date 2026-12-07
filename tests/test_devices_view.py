@@ -42,6 +42,12 @@ _ACTION_KEYS = ("modern.devices.button.wake", "button.shutdown")
 _NAME_KEYS = ("device.me", "device.disabled")
 
 
+def _neutral_names(monkeypatch, ns):
+    """Pin the machine-name checks so tests never depend on the test host."""
+    monkeypatch.setattr(ns.socket, "gethostname", lambda: "test-box")
+    monkeypatch.setattr(ns.socket, "getfqdn", lambda: "test-box.lan")
+
+
 @pytest.fixture(scope="module")
 def qapp():
     app = QApplication.instance() or QApplication([])
@@ -107,6 +113,34 @@ class TestDeviceCard:
             config_with_devices.config["devices"][0], "unknown", {"192.168.1.10"})
         assert Translations.tr("device.me") in card.title.text()
 
+    def test_local_device_marked_with_me_for_hostname(self, qapp,
+                                                      config_with_devices,
+                                                      monkeypatch):
+        """A hostname that resolves to our own adapter IP is also "(ich)"."""
+        import wol_app.network_scanner as ns
+
+        _neutral_names(monkeypatch, ns)
+        monkeypatch.setattr(ns, "resolve_host_ipv4",
+                            lambda host: {"192.168.1.10"})
+        device = dict(config_with_devices.config["devices"][0],
+                      ip="a4-tv.lan")
+        card = DeviceCard(device, "unknown", {"192.168.1.10"})
+        assert Translations.tr("device.me") in card.title.text()
+
+    def test_foreign_hostname_not_marked_with_me(self, qapp,
+                                                 config_with_devices,
+                                                 monkeypatch):
+        """A hostname resolving to ANOTHER machine must not get the marker."""
+        import wol_app.network_scanner as ns
+
+        _neutral_names(monkeypatch, ns)
+        monkeypatch.setattr(ns, "resolve_host_ipv4",
+                            lambda host: {"10.9.8.7"})
+        device = dict(config_with_devices.config["devices"][0],
+                      ip="other-pc.lan")
+        card = DeviceCard(device, "unknown", {"192.168.1.10"})
+        assert Translations.tr("device.me") not in card.title.text()
+
     def test_disabled_device_buttons_disabled(self, qapp, config_with_devices):
         card = DeviceCard(config_with_devices.config["devices"][2], "unknown", set())
         assert not card.action_btn.isEnabled()
@@ -155,6 +189,20 @@ class TestDeviceListRow:
         row.set_status("online")
         row._action_clicked()  # online -> shutdown
         assert fired == [("wake", "d1"), ("shutdown", "d1")]
+
+    def test_local_device_marked_with_me_for_hostname(self, qapp,
+                                                      config_with_devices,
+                                                      monkeypatch):
+        """List rows share the card's hostname-aware "(ich)" detection."""
+        import wol_app.network_scanner as ns
+
+        _neutral_names(monkeypatch, ns)
+        monkeypatch.setattr(ns, "resolve_host_ipv4",
+                            lambda host: {"192.168.1.10"})
+        device = dict(config_with_devices.config["devices"][0],
+                      ip="a4-tv.lan")
+        row = DeviceListRow(device, "unknown", {"192.168.1.10"})
+        assert Translations.tr("device.me") in row.title.text()
 
     def test_disabled_device_action_button_disabled(self, qapp, config_with_devices):
         row = DeviceListRow(config_with_devices.config["devices"][2], "unknown", set())
@@ -519,6 +567,22 @@ class TestInferenceSingleSweep:
         assert view.local_inference_target_id() is None
         monkeypatch.setattr(dv, "get_local_ips", lambda: set())
         assert view.local_inference_target_id() is None
+
+    def test_local_target_matches_hostname_address(self, qapp, tmp_config,
+                                                   monkeypatch):
+        """The tray subject matches a local device stored as hostname too."""
+        import wol_app.network_scanner as ns
+        import wol_app.views.devices_view as dv
+
+        config = self._watched_config(tmp_config)
+        config.config["devices"][1]["ip"] = "box-b.lan"
+        view = DevicesView(config)
+        _neutral_names(monkeypatch, ns)
+        monkeypatch.setattr(dv, "get_local_ips",
+                            lambda: {"192.168.1.20"})
+        monkeypatch.setattr(ns, "resolve_host_ipv4",
+                            lambda host: {"192.168.1.20"})
+        assert view.local_inference_target_id() == "d2"
 
 
 class TestLocaleKeyConsistency:

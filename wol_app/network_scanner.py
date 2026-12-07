@@ -5,6 +5,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 
 from wol_app.os_detect import fingerprint_host
 from wol_app.translations import Translations
@@ -126,6 +127,72 @@ def get_local_ips() -> set[str]:
 
 
 _LOCAL_IPS_CACHE: set[str] | None = None
+
+# Forward-DNS cache for device addresses entered as hostnames (the device
+# dialog accepts "a4-tv.lan" next to a plain IPv4): host -> (monotonic, ips).
+_LOCAL_HOST_CACHE: dict[str, tuple[float, set[str]]] = {}
+_LOCAL_HOST_TTL_SECONDS = 300.0
+
+
+def resolve_host_ipv4(host: str) -> set[str]:
+    """Forward-resolve *host* to its IPv4 addresses (cached, TTL-refreshed).
+
+    Failures are cached as an empty set so a rebuild storm of device cards
+    does not re-enter the system resolver for the same unknown name. The
+    call itself blocks for as long as the OS resolver needs — UI code should
+    prefer :func:`is_local_address`, which only resolves when the cheap
+    checks did not already decide.
+    """
+    key = (host or "").strip().lower().rstrip(".")
+    if not key:
+        return set()
+    now = time.monotonic()
+    cached = _LOCAL_HOST_CACHE.get(key)
+    if cached is not None and now - cached[0] < _LOCAL_HOST_TTL_SECONDS:
+        return cached[1]
+    ips: set[str] = set()
+    try:
+        for info in socket.getaddrinfo(key, None, socket.AF_INET,
+                                       socket.SOCK_STREAM):
+            addr = info[4][0] if len(info) > 4 and info[4] else ""
+            if addr:
+                ips.add(addr)
+    except (socket.gaierror, OSError, UnicodeError):
+        pass
+    _LOCAL_HOST_CACHE[key] = (now, ips)
+    return ips
+
+
+def is_local_address(address: str,
+                     local_ips: set[str] | None = None) -> bool:
+    """True when *address* (IPv4 or hostname) points at THIS machine.
+
+    Plain IPv4 addresses are matched directly against :func:`get_local_ips`.
+    A hostname counts as local when it equals this machine's host name/FQDN
+    or forward-resolves to one of its adapter IPs — the "(ich)" marker must
+    not depend on whether the user stored their own PC as IP or as name
+    (e.g. ``a4-tv.lan`` on the machine at 192.168.x.x).
+    """
+    address = (address or "").strip()
+    if not address:
+        return False
+    if local_ips is None:
+        local_ips = get_local_ips()
+    if address in local_ips:
+        return True
+    if validate_ip(address):
+        return False  # a real IPv4 address that is not one of ours
+    host = address.lower().rstrip(".")
+    try:
+        own_names = {
+            socket.gethostname().lower().rstrip("."),
+            socket.getfqdn().lower().rstrip("."),
+        }
+    except OSError:
+        own_names = set()
+    if host in own_names:
+        return True
+    return bool(resolve_host_ipv4(host) & local_ips)
 
 
 def netmask_to_cidr(netmask: str) -> int:

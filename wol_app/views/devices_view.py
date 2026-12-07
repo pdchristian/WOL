@@ -54,7 +54,7 @@ from wol_app.app_core import (
 )
 from wol_app.inference_probe import watch_signature
 from wol_app.metrics_worker import InferenceSweepWorker
-from wol_app.network_scanner import get_local_ips
+from wol_app.network_scanner import get_local_ips, is_local_address
 from wol_app.remote_desktop import resolve_remote_protocol, start_remote_desktop
 from wol_app.shutdown_flow import execute_shutdown
 from wol_app.translations import Translations
@@ -529,9 +529,13 @@ class DeviceListRow(QWidget):
     # ── Status ────────────────────────────────────────────────────
 
     def _display_name(self, local_ips: set[str]) -> str:
-        """Device name, suffixed with the "(ich)"/"disabled" markers."""
+        """Device name, suffixed with the "(ich)"/"disabled" markers.
+
+        "(ich)" also matches hostnames that point at this machine
+        (``a4-tv.lan`` → own adapter IP), not just typed IPv4 addresses.
+        """
         name = self.device_name
-        if self._device_ip in local_ips:
+        if is_local_address(self._device_ip, local_ips):
             name = f"{name} {Translations.tr('device.me')}"
         if not self.enabled:
             name = f"{name} {Translations.tr('device.disabled')}"
@@ -720,9 +724,13 @@ class DeviceCard(QWidget):
     # ── Status ───────────────────────────────────────────────────────────
 
     def _display_name(self, local_ips: set[str]) -> str:
-        """Device name, suffixed with the "(ich)"/"disabled" markers."""
+        """Device name, suffixed with the "(ich)"/"disabled" markers.
+
+        "(ich)" also matches hostnames that point at this machine
+        (``a4-tv.lan`` → own adapter IP), not just typed IPv4 addresses.
+        """
         name = self.device_name
-        if self._device_ip in local_ips:
+        if is_local_address(self._device_ip, local_ips):
             name = f"{name} {Translations.tr('device.me')}"
         if not self.enabled:
             name = f"{name} {Translations.tr('device.disabled')}"
@@ -1540,13 +1548,14 @@ class DevicesView(QWidget):
         """Badge-sweep id of the machine this app runs on (tray subject).
 
         The tray dot always mirrors the LOCAL device — the same "(ich)"
-        detection as the device cards: the device IP appears in
-        ``get_local_ips()``. None when the local machine is not a watched
-        device (then the tray has nothing to report).
+        detection as the device cards: the device address (IP or hostname)
+        matches this machine via
+        :func:`wol_app.network_scanner.is_local_address`. None when the
+        local machine is not a watched device (tray has nothing to report).
         """
         local_ips = get_local_ips()
         for t in self._inference_targets():
-            if t["ip"] in local_ips:
+            if is_local_address(t["ip"], local_ips):
                 return t["id"]
         return None
 
