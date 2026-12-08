@@ -22,6 +22,7 @@ jede Linie mit ihren Build-Dateien übereinstimmt.
 
 __version__ = "2.7.2"
 
-# Android/iOS WebView clients — 2.5.3: the batch play button and its
-# confirmation prompt landed here too, so both lines move together again.
-MOBILE_VERSION = "2.5.3"
+# Android/iOS WebView clients — 2.7.2: the mobile line is kept synchronised
+# with the desktop again; the WebView clients shipped the model tile,
+# inference bolt and the shared password/API-key prompts.
+MOBILE_VERSION = "2.7.2"

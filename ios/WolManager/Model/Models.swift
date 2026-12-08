@@ -323,6 +323,8 @@ struct WatchInfo: Codable, Equatable {
     var modelMetrics: [String: ModelMetric] = [:]
     /// v11: jedes gelistete Modell mit Status ("loaded"/"sleeping"/"unloaded").
     var modelStates: [String: String] = [:]
+    /// v9: laufende Requests an der überwachten API — steuert den Inferenz-Blitz.
+    var requestsActive: Int?
 
     enum CodingKeys: String, CodingKey {
         case running, count, pid, cpu, ram, uptime, model
@@ -335,6 +337,7 @@ struct WatchInfo: Codable, Equatable {
         case models
         case modelMetrics = "model_metrics"
         case modelStates = "model_states"
+        case requestsActive = "requests_active"
     }
 
     init(from decoder: Decoder) throws {
@@ -357,6 +360,7 @@ struct WatchInfo: Codable, Equatable {
                                              forKey: .modelMetrics) ?? [:]
         modelStates = try c.decodeIfPresent([String: String].self,
                                             forKey: .modelStates) ?? [:]
+        requestsActive = try c.decodeIfPresent(Int.self, forKey: .requestsActive)
     }
 }
 

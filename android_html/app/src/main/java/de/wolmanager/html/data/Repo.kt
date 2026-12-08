@@ -122,6 +122,9 @@ class Repo(
 
     fun getApiKey(id: String): String = secure?.getApiKey(id) ?: ""
 
+    /** Einzeln setzen (Parität zu Windows `ConfigManager.set_device_api_key`). */
+    fun setApiKey(id: String, apiKey: String) { secure?.setApiKey(id, apiKey) }
+
     fun deviceName(id: String): String? =
         _snapshot.value.devices.firstOrNull { it.id == id }?.name
 

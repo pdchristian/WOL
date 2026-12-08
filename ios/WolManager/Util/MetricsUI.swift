@@ -53,6 +53,8 @@ enum MetricsUI {
                 "model": w.model as Any,
                 "apiPort": w.apiPort ?? NSNull(),
                 "apiPortOpen": w.apiPortOpen ?? NSNull(),
+                // Host v9: laufende Requests an der API (Inferenz-Blitz auf der Kachel).
+                "requestsActive": w.requestsActive as Any,
                 // Host v7: API capability probe (works without a process name).
                 "apiUp": w.apiUp ?? NSNull(),
                 "apiKind": w.apiKind as Any,

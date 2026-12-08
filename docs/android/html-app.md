@@ -25,7 +25,7 @@ Installation auf dem Gerät: APK kopieren und öffnen (Debug-Signatur), z. B.
 `adb install -r dist_onefile\wolmanager-android-html-<version>-debug.apk`
 (`<version>` = `versionName` unten).
 
-Wichtige Parameter: `applicationId de.wolmanager.html`, `versionName 2.5.3`,
+Wichtige Parameter: `applicationId de.wolmanager.html`, `versionName 2.7.2`,
 minSdk 26, compileSdk 34, AGP 8.5.2, Kotlin 2.0.21 – **kein Compose**.
 
 ## Architektur
@@ -53,11 +53,20 @@ WebViewActivity (ComponentActivity, fullscreen, edge-to-edge)
   Zurück-Taste schließt zuerst das Sheet (`WebViewActivity.onBackPressed`).
 
 Methoden: `snapshot`, `info`, `saveDevice`, `deleteDevice`, `getPassword`,
-`saveSchedule`, `deleteSchedule`, `saveSettings`, `resetSettings`, `clearLogs`,
+`apiKeyShareCount`, `applyApiKey`, `saveSchedule`, `deleteSchedule`, `saveSettings`,
+`resetSettings`, `clearLogs`,
 `log`, `wake`, `shutdown`, `status`, `ping`, `metrics`, `runBatch`,
 `scanIfaces`, `scanStart`, `scanStop`, `wakeAll`, `refreshStatus`,
 `exportDevices`, `exportCsv`, `importDevices`, `updateCheck`, `vibrate`,
 `remote`.
+
+`apiKeyShareCount({id})` / `applyApiKey({id})` (Parität Desktop, 2026-12-08): nach dem
+Speichern fragt die App, ob der API-Key des gespeicherten Geräts auf **alle anderen**
+übernommen werden soll (der Key gehört zum Inferenz-Server, nicht zum Login — anders als
+beim Passwort, das am Benutzer hängt). Gezählt wird hier, weil die UI die gespeicherten
+Keys nie sieht: beide Methoden lesen den Key aus dem SecureStore des Geräts `id`, Kandidaten
+sind die Geräte mit abweichendem Key (`SharedSecret.apiKeyShareIds` in `data/SharedSecret.kt`,
+ist identisch in iOS `Model/SharedSecret.swift`). Leerer Key → keine Frage.
 
 `remote({id, mode})` öffnet die installierte **Windows App** (früher „Microsoft
 Remote Desktop“, `com.microsoft.rdc.androidx`). Reihenfolge:
@@ -113,6 +122,21 @@ Syntax-Check: `node --check app.js && node --check bridge.js`.
   „Kein WLAN-Netzwerk gefunden“ + deaktivierter Button. Android liefert keine
   MAC-Adressen → gefundene Geräte werden mit Platzhalter-MAC
   `00:00:00:00:00:00` in den Dialog übernommen.
+- **Gerätekachel: geladenes Modell + Inferenz-Blitz (Parität Windows, 2026-12-08):** die
+  Geräteübersicht zeigt in Kachel **und** Liste nicht mehr die MAC-Adresse, sondern das gerade
+  auf dem Host geladene Modell (`modelText()`: erstes Modell + `+N`, bei > 30 Zeichen mit `…`
+  abgeschnitten, vollständige Liste im Tooltip `devices.model_tip`; Quelle: `loadedModels()`
+  aus `processes` desselben 20-s-`metrics`-Sweeps, nur Entries mit `running` oder
+  `api_port_open`, `model_states` (v11) wohnen zuerst). Die MAC bleibt in *Verwalten* und im
+  Dashboard. Links neben dem Statuspunkt sitzt der Inferenz-Blitz (SVG-Zap im Wrapper `.stat`,
+  CSS `.infer.on|idle|warn`): **active** (Orange, pulsiert) / **idle** (abgedunkelt) /
+  **warn** und **warn_key** (amber durchgestrichen: `/metrics` nicht lesbar bzw. API-Key
+  gesetzt, aber Host Service < v10) / kein Blitz bei **hidden** (überwachter API-Port zu) oder
+  fehlendem Urteil (Host < v9, nicht erreichbar → letzten Zustand behalten) —
+  `inferState()` spiegelt das Windows-`derive_inference_state`. Daten: Host-Protokoll v9
+  `requests_active`, durchgereicht in `WatchInfo.requestsActive` + `Bridge.metricsToJson`
+  (iOS: `Models.swift` + `MetricsUI`). i18n `infer.*` (DE/EN/FR/ES). Prototypen
+  `Android_50.html`/`iOS_50.html` zeigen es mit Seed-Modellen + idle/active-Timer.
 - **Dashboard:** echte Host-Service-v4-Metriken (CPU/RAM/GPU/VRAM, überwachte
   Prozesse mit PID/API-Port, Modell-Badges) im eingestellten Intervall.
   Wischen nach links/rechts wechselt zum nächsten/vorherigen Gerät – in

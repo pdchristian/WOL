@@ -103,6 +103,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return devicesJson()
         case "getPassword":
             return container.repo.getPassword(id: pStr(p, "id"))
+        // API-Key auf alle anderen Geräte übernehmen (Parität Desktop) – der Key
+        // verlässt den Keychain nie, Quelle ist das gerade gespeicherte Gerät.
+        case "apiKeyShareCount":
+            return apiKeyShareIds(pStr(p, "id")).count
+        case "applyApiKey":
+            applyApiKeyFrom(pStr(p, "id"))
+            return devicesJson()
         case "saveSchedule":
             container.repo.saveSchedule(parseSchedule(p))
             container.syncSchedules()
@@ -271,7 +278,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
     private func infoJson() -> [String: Any] {
         [
-            "versionName": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.5.3",
+            "versionName": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.2",
             "versionCode": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1",
             "protocol": 4,
         ]
@@ -280,6 +287,31 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private func device(_ id: String) throws -> Device {
         guard let d = container.repo.device(id) else { throw BridgeError("device_not_found") }
         return d
+    }
+
+    /*
+     * Geräte, die einen anderen API-Key gespeichert haben als das Gerät `sourceId`.
+     * Der Key kommt aus dem Keychain und wandert nie über die Brücke.
+     */
+    private func apiKeyShareIds(_ sourceId: String) -> [String] {
+        let pairs: [(id: String, apiKey: String)] = container.repo.snapshot.devices.map {
+            (id: $0.id, apiKey: container.repo.getApiKey(id: $0.id))
+        }
+        return SharedSecret.apiKeyShareIds(pairs,
+                                           key: container.repo.getApiKey(id: sourceId),
+                                           excludeId: sourceId)
+    }
+
+    /// Kopiert den Key des Geräts `sourceId` auf alle Abweichenden; gibt die Anzahl zurück.
+    @discardableResult
+    private func applyApiKeyFrom(_ sourceId: String) -> Int {
+        let key = container.repo.getApiKey(id: sourceId)
+        var applied = 0
+        for id in apiKeyShareIds(sourceId) {
+            container.repo.setApiKey(id: id, apiKey: key)
+            applied += 1
+        }
+        return applied
     }
 
     // ── Parser (UI-Vertrag camelCase → Modell) ──────────────────────────────
@@ -582,7 +614,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     // ── Update-Check ────────────────────────────────────────────────────────
 
     private func updateCheckJson() async throws -> [String: Any] {
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.5.3"
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.2"
         switch await UpdateCheck.check(current: current) {
         case let .new(version): return ["state": "update", "version": version]
         case .latest: return ["state": "latest"]

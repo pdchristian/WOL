@@ -8,6 +8,8 @@ de:{
  "devices.refresh":"Aktualisieren","devices.viewList":"Zur Listenansicht wechseln","devices.viewGrid":"Zur Kachelansicht wechseln",
  "devices.search":"Suche nach Name, MAC, IP oder Benutzer…",
  "devices.model_tip":"Modelle auf diesem Host: {models}",
+ "infer.active":"Inferenz: Es läuft gerade ein Job auf dem überwachten Server.","infer.idle":"Inferenz: Der überwachte Server ist erreichbar, aber idle.",
+ "infer.warn":"Inferenz: API-Port erreichbar, Aktivität nicht messbar – durchgestrichener Blitz.","infer.warn_key":"Inferenz: API-Key hinterlegt, aber der Host Service ist zu alt (v10 nötig), um ihn zu senden – durchgestrichener Blitz.",
  "sort.name":"Name","sort.ip":"IP-Adresse","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unbekannt",
  "device.me":"(ich)","device.disabled":"Deaktiviert",
@@ -53,6 +55,7 @@ de:{
  "ph.pass.keep":"Leer lassen = gespeichertes Passwort behalten",
  "ph.key":"API-Key (optional)","ph.key.keep":"Leer lassen = gespeicherten Key behalten",
  "pass.share.title":"Passwort übernehmen?","pass.share.message":'Passwort auf die anderen {count} Gerät(e) mit Benutzer "{username}" übernehmen?',"pass.share.done":"Passwort übernommen.",
+ "key.share.title":"API-Key übernehmen?","key.share.message":"API-Key auf die anderen {count} Gerät(e) übernehmen?","key.share.done":"API-Key übernommen.",
  "dev.added":"Gerät hinzugefügt.",
  "dev.method.host":"Host-Service (empfohlen)","dev.method.smb":"SMB (Windows-Freigabe)",
  "dev.enabled":"Gerät ist aktiviert","dev.save":"Speichern","dev.update":"Aktualisieren","dev.cancel":"Abbrechen",
@@ -144,6 +147,8 @@ en:{
  "devices.refresh":"Refresh","devices.viewList":"Switch to list view","devices.viewGrid":"Switch to grid view",
  "devices.search":"Search by name, MAC, IP or user…",
  "devices.model_tip":"Models on this host: {models}",
+ "infer.active":"Inference: a job is running on the watched server right now.","infer.idle":"Inference: the watched server is reachable but idle.",
+ "infer.warn":"Inference: API port reachable, activity not measurable – bolt struck through.","infer.warn_key":"Inference: an API key is configured, but the host service is too old (needs v10) to send it – bolt struck through.",
  "sort.name":"Name","sort.ip":"IP address","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unknown",
  "device.me":"(me)","device.disabled":"Disabled",
@@ -187,6 +192,7 @@ en:{
  "ph.pass.keep":"Leave empty = keep stored password",
  "ph.key":"API key (optional)","ph.key.keep":"Leave empty = keep stored key",
  "pass.share.title":"Apply password?","pass.share.message":'Apply this password to the other {count} device(s) with user "{username}"?',"pass.share.done":"Password applied.",
+ "key.share.title":"Apply API key?","key.share.message":"Apply the API key to the other {count} device(s)?","key.share.done":"API key applied.",
  "dev.added":"Device added.",
  "dev.method.host":"Host service (recommended)","dev.method.smb":"SMB (Windows share)",
  "dev.enabled":"Device is enabled","dev.save":"Save","dev.update":"Update","dev.cancel":"Cancel",
@@ -272,6 +278,8 @@ fr:{
  "devices.refresh":"Actualiser","devices.viewList":"Passer à la liste","devices.viewGrid":"Passer aux vignettes",
  "devices.search":"Rechercher nom, MAC, IP ou utilisateur…",
  "devices.model_tip":"Modèles sur cet hôte : {models}",
+ "infer.active":"Inférence : une tâche s'exécute en ce moment sur le serveur surveillé.","infer.idle":"Inférence : le serveur surveillé est accessible mais inactif.",
+ "infer.warn":"Inférence : port API accessible, activité non mesurable – éclair barré.","infer.warn_key":"Inférence : une clé API est enregistrée, mais le service hôte est trop ancien (v10 requise) pour la transmettre – éclair barré.",
  "sort.name":"Nom","sort.ip":"Adresse IP","sort.status":"Statut",
  "status.online":"En ligne","status.offline":"Hors ligne","status.unknown":"Inconnu",
  "device.me":"(moi)","device.disabled":"Désactivé",
@@ -315,6 +323,7 @@ fr:{
  "ph.pass.keep":"Vide = conserver le mot de passe enregistré",
  "ph.key":"clé API (facultatif)","ph.key.keep":"Vide = conserver la clé enregistrée",
  "pass.share.title":"Appliquer le mot de passe ?","pass.share.message":'Appliquer ce mot de passe aux {count} autre(s) appareil(s) de l\'utilisateur "{username}" ?',"pass.share.done":"Mot de passe appliqué.",
+ "key.share.title":"Appliquer la clé API ?","key.share.message":"Appliquer la clé API aux {count} autre(s) appareil(s) ?","key.share.done":"Clé API appliquée.",
  "dev.added":"Appareil ajouté.",
  "dev.method.host":"Service hôte (recommandé)","dev.method.smb":"SMB (partage Windows)",
  "dev.enabled":"L'appareil est activé","dev.save":"Enregistrer","dev.update":"Actualiser","dev.cancel":"Annuler",
@@ -400,6 +409,8 @@ es:{
  "devices.refresh":"Actualizar","devices.viewList":"Cambiar a lista","devices.viewGrid":"Cambiar a mosaico",
  "devices.search":"Buscar por nombre, MAC, IP o usuario…",
  "devices.model_tip":"Modelos en este host: {models}",
+ "infer.active":"Inferencia: se está ejecutando un trabajo en el servidor supervisado.","infer.idle":"Inferencia: el servidor supervisado es accesible pero está inactivo.",
+ "infer.warn":"Inferencia: puerto API accesible, actividad no medible – rayo tachado.","infer.warn_key":"Inferencia: hay una clave API guardada, pero el servicio de host es demasiado antiguo (necesita v10) para enviarla – rayo tachado.",
  "sort.name":"Nombre","sort.ip":"Dirección IP","sort.status":"Estado",
  "status.online":"En línea","status.offline":"Fuera de línea","status.unknown":"Desconocido",
  "device.me":"(yo)","device.disabled":"Deshabilitado",
@@ -443,6 +454,7 @@ es:{
  "ph.pass.keep":"Vacío = mantener la contraseña guardada",
  "ph.key":"clave de API (opcional)","ph.key.keep":"Vacío = mantener la clave guardada",
  "pass.share.title":"¿Aplicar contraseña?","pass.share.message":'¿Aplicar esta contraseña a los otros {count} dispositivo(s) con el usuario "{username}"?',"pass.share.done":"Contraseña aplicada.",
+ "key.share.title":"¿Aplicar la clave API?","key.share.message":"¿Aplicar la clave API a los otros {count} dispositivo(s)?","key.share.done":"Clave API aplicada.",
  "dev.added":"Dispositivo añadido.",
  "dev.method.host":"Servicio host (recomendado)","dev.method.smb":"SMB (recurso compartido Windows)",
  "dev.enabled":"El dispositivo está habilitado","dev.save":"Guardar","dev.update":"Actualizar","dev.cancel":"Cancelar",
@@ -537,6 +549,7 @@ const state = {
   ui: { screen: "devices", deviceView: "grid", sort: "name", search: "",
         manageSearch: "", schedSearch: "", logSearch: "", logLevel: "all",
         dashDeviceId: null, dashInterval: 3000, editing: null, confirmFn: null,
+        onSheetClosed: null,
         selBatch: null, pressTimer: null, batchDraft: null },
   devices: [],
   schedules: [],
@@ -551,11 +564,11 @@ const Native = (typeof window !== "undefined" && window.Native) ? window.Native 
 
 /* Versionsname kommt von nativ ("info" → BuildConfig); Fallback nur für Browser-Vorschau.
    Die verbindliche Nummer steht in wol_app/__init__.py (wird beim Build synchronisiert). */
-let APP_VERSION = "2.5.3";
+let APP_VERSION = "2.7.2";
 
 /* Reine Laufzeit-Felder pro Gerät (nie persistiert). */
 function rtDefaults() {
-  return { status: "unknown", local: false, upSeconds: 0, metrics: null, dashError: null,
+  return { status: "unknown", local: false, upSeconds: 0, metrics: null, dashError: null, infer: null,
     spark: { cpu: [], ram: [], gpu: [] }, gpuHigh: 0, checking: false };
 }
 /* Geräte aus nativer Sicht übernehmen: Runtime-Felder existing Geräte bleiben erhalten. */
@@ -623,7 +636,14 @@ function toast(msg, isErr) {
 
 /* ══════════════════════════ Sheet / Dialoge ═══════════════════════════════ */
 function openSheet(html) { $("#sheet").innerHTML = html; $("#sheet").classList.add("open"); $("#overlay").classList.add("open"); Native.setSheetOpen(true); }
-function closeSheet() { $("#sheet").classList.remove("open"); $("#overlay").classList.remove("open"); state.ui.editing = null; state.ui.confirmFn = null; Native.setSheetOpen(false); }
+function closeSheet() {
+  $("#sheet").classList.remove("open"); $("#overlay").classList.remove("open");
+  state.ui.editing = null; state.ui.confirmFn = null;
+  /* Folgedialog (z. B. API-Key-Angebot nach Passwort-Angebot) – Blätter können sich nicht überlagern. */
+  const next = state.ui.onSheetClosed; state.ui.onSheetClosed = null;
+  Native.setSheetOpen(false);
+  if (next) next();
+}
 function openConfirm(title, msg, onYes, yesCls = "primary") {
   state.ui.confirmFn = onYes;
   openSheet(`<div class="grab"></div><h2>${esc(title)}</h2>
@@ -661,7 +681,7 @@ function wakeDevice(d) {
 function shutdownDevice(d) {
   toast(t("devices.shutdown") + ": " + d.name + " …");
   Native.call("shutdown", { id: d.id }).then(res => {
-    if (res.ok) { setRt(d.id, { status: "offline", metrics: null, upSeconds: 0 }); }
+    if (res.ok) { setRt(d.id, { status: "offline", metrics: null, upSeconds: 0, infer: null }); }
     else toast(String(res.error || "error"), true);
     renderDevices(); if (state.ui.screen === "dash") renderDashAuto();
   });
@@ -724,6 +744,42 @@ function modelMono(d) {
 function modelInfoText(d) {
   return [d.ip, modelText(d)].filter(Boolean).join(" · ");
 }
+/* ── Inferenz-Blitz (Host-Protokoll v9 "requests_active") — wie Windows StatusPill:
+   der Blitz sitzt links neben dem Statuspunkt und kommt aus demselben
+   Metrics-Sweep wie die Modell-Zeile. Zustände: active (Job läuft, pulsierend
+   Orange) / idle (erreichbar, nichts läuft, abgedunkelt) / warn (API offen,
+   aber /metrics nicht lesbar, durchgestrichen) / warn_key (API-Key gesetzt,
+   Host Service < v10) / hidden (überwachter API-Port zu). Kein Urteil
+   (Host < v9, nicht erreichbar) → letzten Zustand behalten, wie am Desktop. */
+const ZAP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/></svg>';
+const ZAP_SLASH_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/>'
+  + '<path d="M4.5 3.5 19.5 20.5" stroke="var(--surface-hover)" stroke-width="6" stroke-linecap="round" fill="none"/>'
+  + '<path d="M4.5 3.5 19.5 20.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>';
+function inferState(m, hasApiKey) {
+  if (!m || typeof m.protocol !== "number") return null;
+  if (hasApiKey && m.protocol < 10) return "warn_key";
+  if (m.protocol < 9) return null;
+  let active = false, idle = false, warn = false, off = false;
+  for (const p of (m.processes || [])) {
+    if (!p || p.apiPort == null) continue;       /* Watch-Eintrag nur mit Name → nicht messbar */
+    const ra = p.requestsActive;
+    if (typeof ra === "number" && ra > 0) active = true;
+    else if (typeof ra === "number") idle = true;
+    else if (p.apiPortOpen || p.apiUp) warn = true;
+    else off = true;
+  }
+  if (active) return "active";
+  if (warn) return "warn";                        /* Messproblem schlägt idle */
+  if (idle) return "idle";
+  if (off) return "hidden";                       /* Inferenz-Server aus → nichts zu zeigen */
+  return null;
+}
+function inferHtml(d) {
+  if (d.status !== "online" || !d.infer || d.infer === "hidden") return "";
+  const cls = d.infer === "active" ? "on" : d.infer === "idle" ? "idle" : "warn";
+  const glyph = (d.infer === "warn" || d.infer === "warn_key") ? ZAP_SLASH_SVG : ZAP_SVG;
+  return `<i class="infer ${cls}" title="${esc(t("infer." + d.infer))}">${glyph}</i>`;
+}
 /* Sweep der Modell-Anzeige: ein metrics-Request pro messbarem Gerät. Wie der
    Status-Refresh nur, solange die Geräteübersicht sichtbar ist; das letzte
    Ergebnis pro Gerät gewinnt (modelSeq), und ein Rebuild bleibt aus, solange
@@ -744,7 +800,11 @@ function refreshDeviceModels() {
     const seq = d.modelSeq;
     Native.call("metrics", { id: d.id }).then(res => {
       if (d.modelSeq !== seq) return;              /* ältere Antwort verwerfen */
-      if (res.ok && res.data) d.metrics = res.data;
+      if (res.ok && res.data) {
+        d.metrics = res.data;
+        const s = inferState(d.metrics, d.hasApiKey);
+        if (s !== null) d.infer = s;              /* kein Urteil → letzten Zustand behalten */
+      }
       if (--devModelPending === 0 && state.ui.screen === "devices" &&
           !devicesSearchFocused()) renderDevices();
     });
@@ -884,19 +944,26 @@ function saveDeviceFromSheet() {
     closeSheet(); renderDevices(); renderManage(); renderSched();
     toast(t("dev.saved"));
     logIt(name, e.id ? "info" : "info", t(e.id ? "dev.saved" : "dev.added"));
-    offerSharedPassword(res.data, payload, prevIds);
+    offerSharedSecrets(res.data, payload, prevIds);
   });
 }
+/* Parität Desktop: beide Angebote nacheinander – ein Bottom-Sheet kann nicht beide
+   gleichzeitig zeigen, daher hängt das API-Key-Angebot am Schliessen des ersten. */
+function offerSharedSecrets(list, payload, prevIds) {
+  const keyOffer = () => offerSharedApiKey(list, payload, prevIds);
+  if (!offerSharedPassword(list, payload, prevIds, keyOffer)) keyOffer();
+}
 /* Parität Desktop: Passwort auf alle anderen Geräte mit gleichem Benutzer übernehmen. */
-function offerSharedPassword(list, payload, prevIds) {
+function offerSharedPassword(list, payload, prevIds, onDone) {
   const pw = payload.password || "";
   const uname = (payload.username || "").trim().toLowerCase();
-  if (!pw || !uname) return; /* leer = gespeichertes PW behalten → nie anfragen */
+  if (!pw || !uname) return false; /* leer = gespeichertes PW behalten → nie anfragen */
   const saved = payload.id ? list.find(d => d.id === payload.id)
                            : list.find(d => !prevIds.has(d.id));
   const targets = list.filter(d => d.id !== (saved && saved.id)
     && (d.username || "").trim().toLowerCase() === uname);
-  if (!targets.length) return;
+  if (!targets.length) return false;
+  state.ui.onSheetClosed = onDone || null;
   openConfirm(t("pass.share.title"),
     t("pass.share.message", { username: payload.username.trim(), count: targets.length }),
     () => {
@@ -908,6 +975,28 @@ function offerSharedPassword(list, payload, prevIds) {
         toast(failed ? String(failed.error || "error") : t("pass.share.done"), !!failed);
       });
     }, "primary");
+  return true;
+}
+/* Parität Desktop (wol_app/shared_password.py): der API-Key gehört zum Inferenz-Server
+   und nicht zum Login, das Angebot umfasst alle anderen Geräte. Gezählt wird nativ –
+   der gespeicherte Key verlässt SecureStore/Keychain nie. */
+function offerSharedApiKey(list, payload, prevIds) {
+  if (!payload.api_key) return; /* leer = gespeicherten Key behalten → nie anfragen */
+  const saved = payload.id ? list.find(d => d.id === payload.id)
+                           : list.find(d => !prevIds.has(d.id));
+  if (!saved) return;
+  Native.call("apiKeyShareCount", { id: saved.id }).then(res => {
+    const count = res.ok ? Number(res.data) || 0 : 0;
+    if (!count) return;
+    openConfirm(t("key.share.title"), t("key.share.message", { count }), () => {
+      Native.call("applyApiKey", { id: saved.id }).then(r => {
+        if (!r.ok) { toast(String(r.error || "error"), true); return; }
+        applyDevices(r.data);
+        renderDevices(); renderManage();
+        toast(t("key.share.done"));
+      });
+    }, "primary");
+  });
 }
 function deleteDevice(id) {
   const d = byId(id);
@@ -1379,9 +1468,9 @@ function renderDevices() {
   const devs = filteredDevices(state.ui.search);
   const grid = state.ui.deviceView === "grid";
   const cards = grid
-    ? `<div class="grid">${devs.map(d => `
-        <div class="card ${d.enabled ? "" : "dis"}" data-press data-id="${d.id}">
-          <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
+    ? `<div class="grid">${devs.map(d => { const inf = inferHtml(d); return `
+        <div class="card ${d.enabled ? "" : "dis"}${inf ? " ishow" : ""}" data-press data-id="${d.id}">
+          <span class="stat">${inf}<span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span></span>
           <div class="name">${esc(d.name)}${nameSuffix(d)}</div>
           ${d.ip ? `<span class="mono">${esc(d.ip)}</span>` : ""}
           ${modelMono(d)}
@@ -1392,11 +1481,11 @@ function renderDevices() {
           ${d.status === "online"
             ? `<button class="shutdownBtn" data-act="shutdown" data-id="${d.id}">${esc(t("devices.shutdown"))}</button>`
             : `<button class="wakeBtn" data-act="wake" data-id="${d.id}" ${d.status==="waking"||!d.enabled?"disabled":""}>${esc(t("devices.wake"))}</button>`}
-        </div>`).join("")}</div>`
+        </div>`; }).join("")}</div>`
     : `<div class="panel">${devs.map((d, i) => `
         ${i ? '<div class="sep"></div>' : ""}
         <div class="row64" data-press data-id="${d.id}">
-          <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
+          <span class="stat">${inferHtml(d)}<span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span></span>
           <div class="rowInfo"><div class="rowTitle ${d.enabled?"":"dis"}">${esc(d.name)}${nameSuffix(d)}</div>
             <span class="mono">${esc(modelInfoText(d))}</span></div>
           <div class="tiles">

@@ -155,6 +155,9 @@ final class Repo {
 
     func getApiKey(id: String) -> String { secure.getApiKey(deviceId: id) }
 
+    /// Einzeln setzen (Parität zu Windows `ConfigManager.set_device_api_key`).
+    func setApiKey(id: String, apiKey: String) { secure.setApiKey(deviceId: id, apiKey: apiKey) }
+
     func deviceName(id: String) -> String? {
         snapshot.devices.first(where: { $0.id == id })?.name
     }

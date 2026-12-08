@@ -96,6 +96,16 @@ final class RepoTests: XCTestCase {
         XCTAssertEqual(repo.getApiKey(id: "d1"), "sk-geheim")
     }
 
+    func testSetApiKey_updatesOnlyTheKey() throws {
+        // Parität zu Windows `ConfigManager.set_device_api_key`: nur das eine Feld.
+        repo.saveDevice(Device(id: "d1", name: "PC", mac: "AA:BB:CC:DD:EE:FF", password: "pw1", apiKey: "sk-alt"))
+        repo.saveDevice(Device(id: "d2", name: "PC2", mac: "AA:BB:CC:DD:EE:F0", password: "pw2"))
+        repo.setApiKey(id: "d2", apiKey: "sk-alt")
+        XCTAssertEqual(repo.getApiKey(id: "d2"), "sk-alt")
+        XCTAssertEqual(repo.getPassword(id: "d1"), "pw1")
+        XCTAssertEqual(repo.getPassword(id: "d2"), "pw2")
+    }
+
     func testMigratePlaintextApiKeysOnLoad() throws {
         // devices.json mit Klartext-API-Key (Export von Android/Windows vor der Verschlüsselung)
         let plain = """

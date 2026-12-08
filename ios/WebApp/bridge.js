@@ -72,6 +72,15 @@
     displayMode: "auto", autoUpdate: true, interval: "168", maxLogs: 100,
   };
   var demoMetrics = { cpu: 34, ram: 61, gpu: 72, vram: 66 };
+  /* Demo-„SecureStore": API-Keys separiert wie nativ (nie im Geräte-Objekt). */
+  var demoApiKeys = { d1: "sk-demo-fractal" };
+
+  /* Geräte, deren gespeicherter API-Key vom Key des Geräts [id] abweicht (Parität nativ). */
+  function demoShareTargets(id) {
+    var k = demoApiKeys[id] || "";
+    if (!k) return [];
+    return demoDevices.filter(function (d) { return d.id !== id && (demoApiKeys[d.id] || "") !== k; });
+  }
 
   function demoCall(method, p) {
     var r = { ok: true, data: null };
@@ -82,9 +91,9 @@
           logs: demoLogs.slice(0, 100), settings: demoSettings,
         };
         break;
-      case "info": r.data = { versionName: "2.5.3-demo", versionCode: 1, protocol: 4 }; break;
+      case "info": r.data = { versionName: "2.7.2-demo", versionCode: 1, protocol: 4 }; break;
       case "saveDevice":
-        if (p.password || p.api_key) { /* Demo: verwerfen (nativ: SecureStore / Keychain) */ }
+        if (p.password) { /* Demo: Passwort verwerfen (nativ: SecureStore / Keychain) */ }
         /* Demo: Felder (inkl. batches/allow_batch → Drag-&-Drop-Reihenfolge)
            übernehmen, damit die UI den Round-Trip wie nativ sieht. */
         (function () {
@@ -94,12 +103,19 @@
           ["name", "mac", "ip", "username", "enabled", "watch", "allow_batch", "batches"].forEach(function (k) {
             if (p[k] !== undefined) d[k] = p[k];
           });
+          if (p.api_key) { demoApiKeys[d.id] = p.api_key; d.hasApiKey = true; }
         })();
         r.data = demoDevices; break;
       case "deleteDevice":
         demoDevices = demoDevices.filter(function (d) { return d.id !== p.id; });
         r.data = demoDevices; break;
       case "getPassword": r.data = ""; break;
+      case "apiKeyShareCount": r.data = demoShareTargets(p.id).length; break;
+      case "applyApiKey":
+        demoShareTargets(p.id).forEach(function (d) {
+          demoApiKeys[d.id] = demoApiKeys[p.id] || ""; d.hasApiKey = true;
+        });
+        r.data = demoDevices; break;
       case "saveSchedule": r.data = demoSchedules; break;
       case "deleteSchedule":
         demoSchedules = demoSchedules.filter(function (s) { return s.id !== p.id; });

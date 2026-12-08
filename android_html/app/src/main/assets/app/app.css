@@ -81,8 +81,14 @@
   .dotOffline{background:var(--offline)}
   .dotUnknown{background:var(--unknown)}
   .dotWaking{background:var(--unknown);animation:blink 1s infinite}
-  @keyframes blink{50%{opacity:.3}}
-  /* ── Panels + Zeilen (Windows: radius 14, ROW 64px) ──────────────────── */
+  @keyframes blink{50%{opacity:.3}}  /* ── Inferenz-Blitz links neben dem Statuspunkt (Windows: StatusPill, v9 requests_active) ─ */
+  .stat{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+  .infer{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  .infer svg{width:12px;height:12px}
+  .infer.on{color:var(--svc);animation:zap 1.5s ease-in-out infinite}
+  .infer.idle{color:var(--text-dim);opacity:.5}
+  .infer.warn{color:var(--unknown);opacity:.85}
+  @keyframes zap{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.9)}}  /* ── Panels + Zeilen (Windows: radius 14, ROW 64px) ──────────────────── */
   .panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
   .row64{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px}
   .sep{height:1px;background:var(--border)}
@@ -98,8 +104,10 @@
   .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
     padding:14px;position:relative}
   .card.dis{opacity:.55}
-  .card .dot{position:absolute;top:14px;right:14px}
+  /* Blitz + Punkt gemeinsam oben rechts (Wrapper .stat) */
+  .card .stat{position:absolute;top:12px;right:14px}
   .card .name{font-size:14px;font-weight:600;padding-right:16px;word-break:break-word}
+  .card.ishow .name{padding-right:42px}
   .card .mono{display:block;margin-top:2px}
   .card .tiles{margin-top:12px}
   .card .wakeBtn,.card .shutdownBtn{margin-top:10px}

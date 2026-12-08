@@ -14,6 +14,7 @@ import de.wolmanager.html.data.BatchDef
 import de.wolmanager.html.data.Device
 import de.wolmanager.html.data.MetricsSnapshot
 import de.wolmanager.html.data.ScheduleDef
+import de.wolmanager.html.data.SharedSecret
 import de.wolmanager.html.net.HostServiceClient
 import de.wolmanager.html.net.NetworkScanner
 import de.wolmanager.html.util.Csv
@@ -122,6 +123,10 @@ class Bridge(
         "saveDevice" -> { container.repo.saveDevice(parseDevice(p)); devicesJson() }
         "deleteDevice" -> { container.repo.deleteDevice(p.str("id")); devicesJson() }
         "getPassword" -> JsonPrimitive(container.repo.getPassword(p.str("id")))
+        // API-Key auf alle anderen Geräte übernehmen (Parität Desktop) – der Key
+        // verlässt den SecureStore nie, Quelle ist das gerade gespeicherte Gerät.
+        "apiKeyShareCount" -> JsonPrimitive(apiKeyShareIds(p.str("id")).size)
+        "applyApiKey" -> { applyApiKeyFrom(p.str("id")); devicesJson() }
         "saveSchedule" -> { container.repo.saveSchedule(parseSchedule(p)); container.syncSchedules(); schedulesJson() }
         "deleteSchedule" -> { container.repo.deleteSchedule(p.str("id")); container.syncSchedules(); schedulesJson() }
         "saveSettings" -> { container.repo.saveSettings(parseSettings(p)); JsonPrimitive(true) }
@@ -229,6 +234,30 @@ class Bridge(
 
     private fun device(id: String): Device =
         container.repo.snapshot.value.devices.firstOrNull { it.id == id } ?: fail("device_not_found")
+
+    /**
+     * Geräte, die einen anderen API-Key gespeichert haben als das Gerät [sourceId].
+     * Der Key wird aus dem SecureStore gelesen und wandert nie über die Brücke.
+     */
+    private fun apiKeyShareIds(sourceId: String): List<String> {
+        val devs = container.repo.snapshot.value.devices
+        return SharedSecret.apiKeyShareIds(
+            stored = devs.map { it.id to container.repo.getApiKey(it.id) },
+            key = container.repo.getApiKey(sourceId),
+            excludeId = sourceId,
+        )
+    }
+
+    /** Kopiert den Key des Geräts [sourceId] auf alle Abweichenden; gibt die Anzahl zurück. */
+    private fun applyApiKeyFrom(sourceId: String): Int {
+        val key = container.repo.getApiKey(sourceId)
+        var applied = 0
+        for (id in apiKeyShareIds(sourceId)) {
+            container.repo.setApiKey(id, key)
+            applied++
+        }
+        return applied
+    }
 
     private fun parseDevice(p: JsonObject): Device {
         val existing = p.str("id").let { id -> container.repo.snapshot.value.devices.firstOrNull { it.id == id } }
@@ -347,6 +376,8 @@ class Bridge(
                             put("modelAlias", a.modelAlias)
                         }
                     } ?: JsonNull)
+                    // Host v9: laufende Requests an der API (Inferenz-Blitz auf der Kachel).
+                    put("requestsActive", w.requestsActive)
                     put("models", JsonArray(w.models.map { JsonPrimitive(it) }))
                     // Host v5: per-model throughput (t/s) + total tokens.
                     put("modelMetrics", buildJsonObject {

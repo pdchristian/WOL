@@ -164,6 +164,8 @@ data class WatchInfo(
     @SerialName("model_metrics") val modelMetrics: Map<String, ModelMetric> = emptyMap(),
     /** v11: jedes gelistete Modell mit Status ("loaded"/"sleeping"/"unloaded"). */
     @SerialName("model_states") val modelStates: Map<String, String> = emptyMap(),
+    /** v9: laufende Requests an der überwachten API — steuert den Inferenz-Blitz. */
+    @SerialName("requests_active") val requestsActive: Int? = null,
 )
 
 /** Antwort des Host-Service-Befehls "run_batch". */

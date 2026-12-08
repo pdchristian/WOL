@@ -834,6 +834,8 @@ The application's only main window: a **sidebar-based "Dark Control Center"** la
 
 **Shared password (all platforms):** after saving a device with username + password, the app offers to apply the password to every other device with the same (case-insensitive) username. Core helper: `wol_app/shared_password.py` (`collect_share_targets` skips empty user/password and devices that already store the identical password → no popup; `apply_password` loops `update_device`). Desktop: `ModernDeviceDialog._offer_shared_password` (ModernShutdownConfirmDialog, primaryButton, no icon), called before `device_saved.emit`. Mobile: `offerSharedPassword()` in both `app.js` (after `saveDevice`, `openConfirm` sheet, then `saveDeviceNative(d,{password})` per target); empty password = keep stored → never asks.
 
+**Shared API key (all platforms):** the second desktop prompt — an API key belongs to the inference *server*, not to a login, so its offer covers **all** other devices (no username filter). Core helper: `collect_api_key_share_targets`/`apply_api_key` in the same module (empty key or no differing key on any other device → no popup; the desktop only asks when the key was actually re-entered/changed). Mobile: `offerSharedApiKey()` in both `app.js`, reached through `offerSharedSecrets()`; the two confirm sheets run **in sequence** because a bottom sheet cannot stack — `offerSharedPassword` registers its follow-up as `state.ui.onSheetClosed`, which `closeSheet()` fires once. The candidate count is computed **natively** (stored keys never cross the bridge): `apiKeyShareCount({id})` and `applyApiKey({id})` read the key of the just-saved device from SecureStore/Keychain and copy it to the others via `Repo.setApiKey`; candidate detection lives in `SharedSecret.apiKeyShareIds` (`data/SharedSecret.kt`, `Model/SharedSecret.swift`, 4 unit tests each — parity to `tests/test_shared_password.py`). An empty API-key field = keep stored key → never asks. i18n: `device_dialog.apply_shared_key.*` (desktop), `key.share.title|message|done` (mobile).
+
 ---
 
 ## 8. Build System
@@ -851,10 +853,11 @@ always ship the same content:
 
 A desktop-only feature (the 2.4.0 platform pill / RDP-VNC routing / the
 desktop *Remote access* settings group) does **not** bump the mobile line
-while its own code is unchanged. Both lines currently sit at 2.5.3 — the
-batch play button and its confirmation prompt landed on the desktop **and**
-in both WebView clients, so the mobile line moved with real changes this
-time (Android `versionCode` 11, iOS `CURRENT_PROJECT_VERSION` 10).
+while its own code is unchanged. Both lines currently sit at **2.7.2** —
+the mobile clients shipped their own changes (model tile, inference bolt,
+shared password + API key prompts) and the user asked for a synchronised
+release number, so the mobile line jumped from 2.5.3 straight to the
+desktop's 2.7.2 (Android `versionCode` 12, iOS `CURRENT_PROJECT_VERSION` 11).
 
 - **Bump desktop:** `python update_version.py 2.5.3`
 - **Bump mobile:** `python update_version.py --mobile 2.3.8`
@@ -1050,6 +1053,22 @@ native Compose app in `android/` was removed in 2.3.1.)
   re-fetched on every *Manage* tab open (visible before *Start scan*), and an empty
   list shows a “no Wi-Fi” hint with the button disabled. `NetworkScannerTest` covers
   `isScannable`.
+- **Device tiles: loaded model + inference bolt (desktop parity, 2026-12-08):** the device view
+  (grid *and* list) no longer shows the MAC — the mono line names the model the host has loaded
+  right now (`modelText()`: first model + `+N`, label hard-truncated at 30 chars with `…`,
+  full list in the `devices.model_tip` tooltip; derived by `loadedModels()` from the `processes`
+  of the same 20 s `metrics` sweep, ready = `running || apiPortOpen`, `modelStates` (v11)
+  resident-first). MAC stays in *Manage* and the dashboard only. Left of the status dot an
+  inference bolt (`ZAP_SVG`, wrapper `.stat`, `.card.ishow` widens the name padding) shows host
+  protocol v9 `requests_active` via `inferState()` (mirrors Windows `derive_inference_state`):
+  **active** (orange, pulsing `@keyframes zap`) / **idle** (dimmed) / **warn** + **warn_key**
+  (amber struck `ZAP_SLASH_SVG` — `/metrics` unreadable, or an API key is set but the host
+  service predates v10) / **hidden** (watched API port closed); no verdict (host < v9,
+  unreachable) keeps the previous state. Bolt only on online devices; no extra polling.
+  Bridge plumbing: Kotlin `WatchInfo.requestsActive` + `Bridge.metricsToJson`
+  (`HostServiceProtocolTest` asserts it), Swift `WatchInfo.requestsActive` +
+  `MetricsUI.uiJson` (shared with the Watch). i18n `infer.*` ×4 languages. Prototypes
+  `Android_50.html`/`iOS_50.html` simulate it (`d.models` seed + idle/active timer).
 - **Docs:** `docs/android/html-app.md` (bridge protocol, dev workflow,
   pitfalls — e.g. `addJavascriptInterface` must be called before first load).
 

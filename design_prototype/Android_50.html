@@ -89,6 +89,14 @@
   .dotUnknown{background:var(--unknown)}
   .dotWaking{background:var(--unknown);animation:blink 1s infinite}
   @keyframes blink{50%{opacity:.3}}
+  /* ── Inferenz-Blitz links neben dem Statuspunkt (Windows: StatusPill, v9 requests_active) ─ */
+  .stat{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+  .infer{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  .infer svg{width:12px;height:12px}
+  .infer.on{color:var(--svc);animation:zap 1.5s ease-in-out infinite}
+  .infer.idle{color:var(--text-dim);opacity:.5}
+  .infer.warn{color:var(--unknown);opacity:.85}
+  @keyframes zap{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.9)}}
   /* ── Panels + Zeilen (Windows: radius 14, ROW 64px) ──────────────────── */
   .panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
   .row64{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px}
@@ -103,8 +111,10 @@
   .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
     padding:14px;position:relative}
   .card.dis{opacity:.55}
-  .card .dot{position:absolute;top:14px;right:14px}
+  /* Blitz + Punkt gemeinsam oben rechts (Wrapper .stat) */
+  .card .stat{position:absolute;top:12px;right:14px}
   .card .name{font-size:14px;font-weight:600;padding-right:16px;word-break:break-word}
+  .card.ishow .name{padding-right:42px}
   .card .mono{display:block;margin-top:2px}
   .card .tiles{margin-top:12px}
   .card .wakeBtn,.card .shutdownBtn{margin-top:10px}
@@ -265,6 +275,9 @@ de:{
  "devices.wake":"Aufwecken","devices.shutdown":"Herunterfahren","devices.wake_all":"Alle starten",
  "devices.refresh":"Aktualisieren","devices.viewList":"Zur Listenansicht wechseln","devices.viewGrid":"Zur Kachelansicht wechseln",
  "devices.search":"Suche nach Name, MAC, IP oder Benutzer…",
+ "devices.model_tip":"Modelle auf diesem Host: {models}",
+ "infer.active":"Inferenz: Es läuft gerade ein Job auf dem überwachten Server.","infer.idle":"Inferenz: Der überwachte Server ist erreichbar, aber idle.",
+ "infer.warn":"Inferenz: API-Port erreichbar, Aktivität nicht messbar – durchgestrichener Blitz.","infer.warn_key":"Inferenz: API-Key hinterlegt, aber der Host Service ist zu alt (v10 nötig), um ihn zu senden – durchgestrichener Blitz.",
  "sort.name":"Name","sort.ip":"IP-Adresse","sort.mac":"MAC-Adresse","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unbekannt",
  "device.me":"(ich)","device.disabled":"Deaktiviert",
@@ -371,6 +384,9 @@ en:{
  "devices.wake":"Wake","devices.shutdown":"Shut down","devices.wake_all":"Start all",
  "devices.refresh":"Refresh","devices.viewList":"Switch to list view","devices.viewGrid":"Switch to grid view",
  "devices.search":"Search by name, MAC, IP or user…",
+ "devices.model_tip":"Models on this host: {models}",
+ "infer.active":"Inference: a job is running on the watched server right now.","infer.idle":"Inference: the watched server is reachable but idle.",
+ "infer.warn":"Inference: API port reachable, activity not measurable – bolt struck through.","infer.warn_key":"Inference: an API key is configured, but the host service is too old (needs v10) to send it – bolt struck through.",
  "sort.name":"Name","sort.ip":"IP address","sort.mac":"MAC address","sort.status":"Status",
  "status.online":"Online","status.offline":"Offline","status.unknown":"Unknown",
  "device.me":"(me)","device.disabled":"Disabled",
@@ -470,6 +486,9 @@ fr:{
  "devices.wake":"Réveiller","devices.shutdown":"Éteindre","devices.wake_all":"Tout démarrer",
  "devices.refresh":"Actualiser","devices.viewList":"Passer à la liste","devices.viewGrid":"Passer aux vignettes",
  "devices.search":"Rechercher nom, MAC, IP ou utilisateur…",
+ "devices.model_tip":"Modèles sur cet hôte : {models}",
+ "infer.active":"Inférence : une tâche s'exécute en ce moment sur le serveur surveillé.","infer.idle":"Inférence : le serveur surveillé est accessible mais inactif.",
+ "infer.warn":"Inférence : port API accessible, activité non mesurable – éclair barré.","infer.warn_key":"Inférence : une clé API est enregistrée, mais le service hôte est trop ancien (v10 requise) pour la transmettre – éclair barré.",
  "sort.name":"Nom","sort.ip":"Adresse IP","sort.mac":"Adresse MAC","sort.status":"Statut",
  "status.online":"En ligne","status.offline":"Hors ligne","status.unknown":"Inconnu",
  "device.me":"(moi)","device.disabled":"Désactivé",
@@ -569,6 +588,9 @@ es:{
  "devices.wake":"Encender","devices.shutdown":"Apagar","devices.wake_all":"Iniciar todos",
  "devices.refresh":"Actualizar","devices.viewList":"Cambiar a lista","devices.viewGrid":"Cambiar a mosaico",
  "devices.search":"Buscar por nombre, MAC, IP o usuario…",
+ "devices.model_tip":"Modelos en este host: {models}",
+ "infer.active":"Inferencia: se está ejecutando un trabajo en el servidor supervisado.","infer.idle":"Inferencia: el servidor supervisado es accesible pero está inactivo.",
+ "infer.warn":"Inferencia: puerto API accesible, actividad no medible – rayo tachado.","infer.warn_key":"Inferencia: hay una clave API guardada, pero el servicio de host es demasiado antiguo (necesita v10) para enviarla – rayo tachado.",
  "sort.name":"Nombre","sort.ip":"Dirección IP","sort.mac":"Dirección MAC","sort.status":"Estado",
  "status.online":"En línea","status.offline":"Fuera de línea","status.unknown":"Desconocido",
  "device.me":"(yo)","device.disabled":"Deshabilitado",
@@ -682,7 +704,8 @@ const state = {
     { id:"d"+(SEQ++), name:"Fractal", mac:"50:EB:F6:B7:8B:0C", ip:"192.168.2.62",
       username:"fractal", password:"demo1234", enabled:true, method:"host",
       watch:["llama-server.exe:8080","backup-sync.exe"], allow_batch:true,
-      status:"online", local:false, sim:{proto:5,reachable:true}, upSeconds:274320,
+      models:["Qwen3.8-27B-128k-Q4_K_M.gguf","DeepSeek-R1-Distill-32B"], infer:"idle",
+      status:"online", local:false, sim:{proto:13,reachable:true}, upSeconds:274320,
       metrics:null, spark:{cpu:[],ram:[],gpu:[]}, gpuHigh:0 },
     { id:"d"+(SEQ++), name:"A4-H20", mac:"60:CF:84:84:31:29", ip:"192.168.2.50",
       username:"", password:"", enabled:true, method:"host",
@@ -734,6 +757,40 @@ const RE_IP = /^(\d{1,3}\.){3}\d{1,3}$/;
 const dotCls = d => d.status === "online" ? "dotOnline" : d.status === "offline" ? "dotOffline"
   : d.status === "waking" ? "dotWaking" : "dotUnknown";
 const statusName = d => t("status." + (d.status === "waking" ? "unknown" : d.status));
+/* ── Modell-Zeile + Inferenz-Blitz (Windows-Parität, im Prototyp simuliert) ──
+   Mono-Zeile unter dem Namen = gerade geladenes Modell ("…" bei zu langen
+   Namen, Tooltip nennt alle); die MAC zeigt die Geräteübersicht nicht mehr
+   (nur noch Verwalten/Dashboard). Der Blitz links neben dem Statuspunkt
+   spiegelt Host-Protokoll v9 "requests_active" (Sim: Timer idle/active). */
+const MODEL_MAX_CHARS = 30;
+function modelText(d) {
+  const ms = d.models || [];
+  if (!ms.length) return "";
+  let label = ms[0] + (ms.length > 1 ? ` +${ms.length - 1}` : "");
+  if (label.length > MODEL_MAX_CHARS) label = label.slice(0, MODEL_MAX_CHARS - 1) + "…";
+  return t("dash.model", { m: label });
+}
+function modelTip(d) {
+  const ms = d.models || [];
+  return ms.length ? t("devices.model_tip", { models: ms.join(", ") }) : "";
+}
+function modelMono(d) {
+  return d.models && d.models.length
+    ? `<span class="mono" title="${esc(modelTip(d))}">${esc(modelText(d))}</span>` : "";
+}
+function modelInfoText(d) {
+  return [d.ip, modelText(d)].filter(Boolean).join(" · ");
+}
+const ZAP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/></svg>';
+const ZAP_SLASH_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M13 2 3 14h7l-1 8 11-13h-7l1-7z"/>'
+  + '<path d="M4.5 3.5 19.5 20.5" stroke="var(--surface-hover)" stroke-width="6" stroke-linecap="round" fill="none"/>'
+  + '<path d="M4.5 3.5 19.5 20.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>';
+function inferHtml(d) {
+  if (d.status !== "online" || !d.infer || d.infer === "hidden") return "";
+  const cls = d.infer === "active" ? "on" : d.infer === "idle" ? "idle" : "warn";
+  const glyph = (d.infer === "warn" || d.infer === "warn_key") ? ZAP_SLASH_SVG : ZAP_SVG;
+  return `<i class="infer ${cls}" title="${esc(t("infer." + d.infer))}">${glyph}</i>`;
+}
 function fmtUptime(s) {
   const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
   return (d ? d+"d " : "") + String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0");
@@ -1084,12 +1141,12 @@ function renderDevices() {
   const devs = filteredDevices(state.ui.search);
   const grid = state.ui.deviceView === "grid";
   const cards = grid
-    ? `<div class="grid">${devs.map(d => `
-        <div class="card ${d.enabled ? "" : "dis"}" data-press data-id="${d.id}">
-          <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
+    ? `<div class="grid">${devs.map(d => { const inf = inferHtml(d); return `
+        <div class="card ${d.enabled ? "" : "dis"}${inf ? " ishow" : ""}" data-press data-id="${d.id}">
+          <span class="stat">${inf}<span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span></span>
           <div class="name">${esc(d.name)}${nameSuffix(d)}</div>
           ${d.ip ? `<span class="mono">${esc(d.ip)}</span>` : ""}
-          <span class="mono">${esc(d.mac)}</span>
+          ${modelMono(d)}
           <div class="tiles">
             <button class="tileBtn" data-act="rdp-full" data-id="${d.id}" title="${esc(t("button.remote_fullscreen"))}" ${d.status!=="online"?"disabled":""}>🖥️</button>
             <button class="tileBtn" data-act="rdp-win" data-id="${d.id}" title="${esc(t("button.remote_window"))}" ${d.status!=="online"?"disabled":""}>🪟</button>
@@ -1098,13 +1155,13 @@ function renderDevices() {
           ${d.status === "online"
             ? `<button class="shutdownBtn" data-act="shutdown" data-id="${d.id}">${esc(t("devices.shutdown"))}</button>`
             : `<button class="wakeBtn" data-act="wake" data-id="${d.id}" ${d.status==="waking"||!d.enabled?"disabled":""}>${esc(t("devices.wake"))}</button>`}
-        </div>`).join("")}</div>`
+        </div>`; }).join("")}</div>`
     : `<div class="panel">${devs.map((d, i) => `
         ${i ? '<div class="sep"></div>' : ""}
         <div class="row64" data-press data-id="${d.id}">
-          <span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span>
+          <span class="stat">${inferHtml(d)}<span class="dot ${dotCls(d)}" title="${esc(statusName(d))}"></span></span>
           <div class="rowInfo"><div class="rowTitle ${d.enabled?"":"dis"}">${esc(d.name)}${nameSuffix(d)}</div>
-            <span class="mono">${esc([d.ip, d.mac].filter(Boolean).join(" · "))}</span></div>
+            <span class="mono">${esc(modelInfoText(d))}</span></div>
           <div class="tiles">
             <button class="tileBtn" data-act="rdp-full" data-id="${d.id}" ${d.status!=="online"?"disabled":""}>🖥️</button>
             <button class="tileBtn" data-act="rdp-win" data-id="${d.id}" ${d.status!=="online"?"disabled":""}>🪟</button>
@@ -1608,6 +1665,18 @@ $("#overlay").addEventListener("click", closeSheet);
 
 /* Uhr in der Statusbar */
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }, 1000);
+/* Inferenz-Simulation: überwachte online-Geräte wechseln idle/active (v9-Mimik,
+   real käme der Zustand aus dem Metrics-Sweep "requests_active") */
+setInterval(() => {
+  let changed = false;
+  for (const d of state.devices) {
+    if ((d.watch || []).length && d.status === "online") {
+      const s = Math.random() < 0.4 ? "active" : "idle";
+      if (d.infer !== s) { d.infer = s; changed = true; }
+    }
+  }
+  if (changed && state.ui.screen === "devices") renderDevices();
+}, 4000);
 
 renderAll();
 </script>
