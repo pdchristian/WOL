@@ -74,6 +74,9 @@
   var demoMetrics = { cpu: 34, ram: 61, gpu: 72, vram: 66 };
   /* Demo-„SecureStore": API-Keys separiert wie nativ (nie im Geräte-Objekt). */
   var demoApiKeys = { d1: "sk-demo-fractal" };
+  var demoPasswords = { d1: "demo-geheim" };
+  /* Letzte "hostGetDevices"-Antwort — applyHostDevices indexiert wie nativ darauf. */
+  var demoHostRows = null;
 
   /* Geräte, deren gespeicherter API-Key vom Key des Geräts [id] abweicht (Parität nativ). */
   function demoShareTargets(id) {
@@ -91,7 +94,7 @@
           logs: demoLogs.slice(0, 100), settings: demoSettings,
         };
         break;
-      case "info": r.data = { versionName: "2.7.2-demo", versionCode: 1, protocol: 4 }; break;
+      case "info": r.data = { versionName: "2.7.3-demo", versionCode: 1, protocol: 4 }; break;
       case "saveDevice":
         if (p.password) { /* Demo: Passwort verwerfen (nativ: SecureStore / Keychain) */ }
         /* Demo: Felder (inkl. batches/allow_batch → Drag-&-Drop-Reihenfolge)
@@ -109,7 +112,7 @@
       case "deleteDevice":
         demoDevices = demoDevices.filter(function (d) { return d.id !== p.id; });
         r.data = demoDevices; break;
-      case "getPassword": r.data = ""; break;
+      case "getPassword": r.data = demoPasswords[p.id] || ""; break;
       case "apiKeyShareCount": r.data = demoShareTargets(p.id).length; break;
       case "applyApiKey":
         demoShareTargets(p.id).forEach(function (d) {
@@ -199,6 +202,55 @@
         })();
         r.data = true; break;
       case "exportDevices": case "exportCsv": case "importDevices": r.data = true; break;
+      /* Von Host laden: simulierte Geräteliste eines Quell-Hosts (Parität nativ:
+         Match MAC→IP→Name, Aktionen new/update/unchanged). */
+      case "hostGetDevices": {
+        if (!p.host) { r = { ok: false, error: "no_host" }; break; }
+        if (!p.password) { r = { ok: false, error: "no_config" }; break; }
+        var incoming = [
+          { name: "Fractal", mac: "2C:F0:5D:8E:11:AA", ip: "192.168.2.10", username: "christian",
+            enabled: true, watch: ["llama-server.exe:8080"], batchCount: 2 },
+          { name: "H20 umgezogen", mac: "60:CF:84:84:31:29", ip: "192.168.2.51", username: "",
+            enabled: true, watch: [], batchCount: 0 },
+          { name: "Studio-PC", mac: "74:D3:1F:9A:00:22", ip: "192.168.2.62", username: "studio",
+            enabled: true, watch: [], batchCount: 1 },
+          { name: "", mac: "00:11:22:33:44:55", ip: "", username: "", enabled: true, watch: [], batchCount: 0 },
+        ];
+        var rows = [];
+        incoming.forEach(function (inc) {
+          if (!inc.name) return; /* Demo-Parallele zu DeviceMerge.parse (skip) */
+          var key = function (m) { return String(m || "").replace(/:/g, "").toLowerCase(); };
+          var ex = demoDevices.find(function (d) { return key(d.mac) === key(inc.mac); })
+                || demoDevices.find(function (d) { return d.ip && d.ip === inc.ip; })
+                || demoDevices.find(function (d) { return d.name === inc.name; });
+          var action = !ex ? "new"
+            : (key(ex.mac) === key(inc.mac) && ex.ip === inc.ip &&
+               (ex.username || "") === (inc.username || "")) ? "unchanged" : "update";
+          rows.push(Object.assign({ i: rows.length, action: action }, inc));
+        });
+        demoHostRows = rows;
+        r.data = { hostname: "studiohost", os: "windows", skippedInvalid: incoming.length - rows.length, rows: rows };
+        break;
+      }
+      case "applyHostDevices": {
+        var added = 0, updated = 0;
+        (p.indices || []).forEach(function (i) {
+          var row = demoHostRows && demoHostRows[i]; if (!row) return;
+          var ex = demoDevices.find(function (d) {
+            return String(d.mac).replace(/:/g, "").toLowerCase() === String(row.mac).replace(/:/g, "").toLowerCase();
+          });
+          if (ex) { ex.name = row.name; ex.ip = row.ip; ex.username = row.username; updated++; }
+          else {
+            demoDevices.push({ id: "dh" + (demoDevices.length + 1), name: row.name, mac: row.mac,
+              ip: row.ip, username: row.username, enabled: true, hasPassword: false,
+              watch: row.watch || [], allow_batch: false, batches: [] });
+            added++;
+          }
+        });
+        demoHostRows = null;
+        r.data = { added: added, updated: updated, devices: demoDevices };
+        break;
+      }
       case "updateCheck": r.data = { state: "latest" }; break;
       case "vibrate": r.data = true; break;
       case "remote": {

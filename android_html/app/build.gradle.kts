@@ -14,8 +14,8 @@ android {
         applicationId = "de.wolmanager.html"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.7.2"
+        versionCode = 13
+        versionName = "2.7.3"
     }
 
     buildTypes {

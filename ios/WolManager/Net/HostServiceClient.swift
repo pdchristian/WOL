@@ -20,9 +20,13 @@ final class HostServiceClient {
     private static let maxSmall = 4096
     private static let maxMetrics = 16384
     private static let maxBatch = 131072
+    static let maxDevices = 4_194_304
     static let errNoResponse = "host_unreachable"
     static let errBadResponse = "bad_response"
     static let errGeneric = "error"
+    static let errNetworkUntrusted = "network_untrusted"
+    static let errNoConfig = "no_config"
+    static let errUnsupported = "unsupported"
 
     private let port: Int
     private let queue = DispatchQueue(label: "de.wolmanager.hostservice", attributes: .concurrent)
@@ -60,6 +64,41 @@ final class HostServiceClient {
     func reboot(host: String, username: String, password: String) async -> HostResult {
         await request(host: host, payload: ["command": "reboot", "username": username, "password": password],
                       timeoutMs: Self.cmdTimeout, maxBytes: Self.maxSmall)
+    }
+
+    /*
+     * v12: Geräteliste des Hosts holen ("get_devices") – Parität zu
+     * HostServiceClient.kt getDevices(). Der Host schickt pro Gerät NUR
+     * name/mac/ip/username/enabled/watch_processes/batches/allow_batch;
+     * Passwörter und API-Keys bleiben maschinenlokal und werden nie übertragen.
+     * Fehlercodes: network_untrusted / no_config / "Unknown command" (Host < v12
+     * → unsupported); alles andere als Rohtext.
+     */
+    struct HostDevices {
+        let hostname: String
+        let os: String
+        let devices: [[String: Any]]
+    }
+
+    func getDevices(host: String, username: String, password: String) async -> (HostResult, HostDevices?) {
+        let (res, body) = await sendRaw(host: host,
+                                        payload: ["command": "get_devices",
+                                                  "username": username, "password": password],
+                                        timeoutMs: Self.cmdTimeout, maxBytes: Self.maxDevices)
+        guard let b = body else { return (res, nil) }
+        guard (b["status"] as? String) == "ok" else {
+            // Parität zu Kotlin: Code steht in "error" (no_config / network_untrusted),
+            // die "Unknown command"-Meldung eines Hosts < v12 nur in "message".
+            let code = (b["error"] as? String) ?? ""
+            let msg = (b["message"] as? String) ?? ""
+            if code == Self.errNetworkUntrusted || code == Self.errNoConfig { return (.error(code), nil) }
+            if msg.lowercased().hasPrefix("unknown command") { return (.error(Self.errUnsupported), nil) }
+            return (.error(msg.isEmpty ? (code.isEmpty ? Self.errGeneric : code) : msg), nil)
+        }
+        let devs = (b["devices"] as? [[String: Any]]) ?? []
+        return (.ok(body: b), HostDevices(hostname: (b["hostname"] as? String) ?? "",
+                                          os: (b["os"] as? String) ?? "",
+                                          devices: devs))
     }
 
     func runBatch(host: String, script: String, username: String, password: String, timeoutSec: Int)
@@ -121,20 +160,36 @@ final class HostServiceClient {
         }
     }
 
-    /// Blockierend (Worker-Queue): verdrahtet identisch zu Kotlin request().
-    static func requestSync(host: String, port: Int, payload: [String: Any],
-                            timeoutMs: Int, maxBytes: Int) -> HostResult {
+    /*
+     * Wie request(), gibt aber den kompletten Body zurück (auch bei status != "ok") –
+     * nötig, um bei get_devices den Fehlercode (network_untrusted / no_config) und
+     * "Unknown command" alter Hosts auswerten zu können. Analog send() in Kotlin.
+     */
+    private func sendRaw(host: String, payload: [String: Any], timeoutMs: Int, maxBytes: Int)
+        async -> (HostResult, [String: Any]?) {
+        await withCheckedContinuation { cont in
+            queue.async {
+                cont.resume(returning: Self.requestRawSync(host: host, port: self.port, payload: payload,
+                                                            timeoutMs: timeoutMs, maxBytes: maxBytes))
+            }
+        }
+    }
+
+    /// Blockierend (Worker-Queue): verdrahtet identisch zu Kotlin request()/send().
+    /// Gibt (gemapptes Ergebnis, Roh-Body) zurück – Body nil bei Transport-/JSON-Fehler.
+    static func requestRawSync(host: String, port: Int, payload: [String: Any],
+                               timeoutMs: Int, maxBytes: Int) -> (HostResult, [String: Any]?) {
         // IPv4 gezielt auflösen und jeden A-Record probieren (siehe connectIpv4),
         // damit Host-Namen mit mehreren Adressen / Dual-Stack nicht offline wirken.
         // connectIpv4 liefert einen bereits verbundenen fd inkl. Sende-/Empfangs-Timeout.
         guard let fd = connectIpv4(host: host, port: port, timeoutMs: timeoutMs) else {
-            return .error(errNoResponse)
+            return (.error(errNoResponse), nil)
         }
         defer { close(fd) }
 
         guard let jsonLine = try? JSONSerialization.data(withJSONObject: payload),
               var sendStr = String(data: jsonLine, encoding: .utf8) else {
-            return .error(errGeneric)
+            return (.error(errGeneric), nil)
         }
         sendStr += "\n"
         let payloadBytes = [UInt8](sendStr.utf8)
@@ -147,13 +202,22 @@ final class HostServiceClient {
             }
             return true
         }
-        if !sentAll { return .error(errNoResponse) }
+        if !sentAll { return (.error(errNoResponse), nil) }
 
-        guard let line = readLimited(fd, maxBytes: maxBytes) else { return .error(errNoResponse) }
+        guard let line = readLimited(fd, maxBytes: maxBytes) else { return (.error(errNoResponse), nil) }
         guard let data = line.data(using: .utf8),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return .error(errBadResponse)
+            return (.error(errBadResponse), nil)
         }
+        return (.ok(body: obj), obj)
+    }
+
+    /// Blockierend: Status-Mapping wie bisher (status != "ok" → .error(message)).
+    static func requestSync(host: String, port: Int, payload: [String: Any],
+                            timeoutMs: Int, maxBytes: Int) -> HostResult {
+        let (res, body) = requestRawSync(host: host, port: port, payload: payload,
+                                         timeoutMs: timeoutMs, maxBytes: maxBytes)
+        guard let obj = body else { return res }
         if (obj["status"] as? String) == "ok" { return .ok(body: obj) }
         if let msg = obj["message"] as? String { return .error(msg) }
         return .error(errGeneric)

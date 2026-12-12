@@ -24,6 +24,7 @@
 		2CD34A9BD2CEC4A681C0D3C1 /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE04592B5806F06186548C86 /* UpdateCheck.swift */; };
 		2D09D6E85970716AD66C12A9 /* HostServiceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44773AFF3EA4365D963646D1 /* HostServiceClient.swift */; };
 		2EE4C4E39542A4110EDB9B19 /* Validation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */; };
+		D0E1F2A3B4C5D6E7F8091A21 /* DeviceMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */; };
 		43F8F8D79F40618B3EADCCDC /* WolManagerWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 2F2D255B38F440A942A056A8 /* WolManagerWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		48522DBE02E42C2E090F82EC /* WatchCommandDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3CC1E357F51E601A4EB041 /* WatchCommandDispatcher.swift */; };
 		49A8FB1674221B295589DBBD /* MagicPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 918697C6C7EAE13B14A19AED /* MagicPacket.swift */; };
@@ -120,6 +121,7 @@
 		7DDEE83B6F10253B383DBB30 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
 		83A538A2854AE6220C6B35DB /* ScheduleScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleScheduler.swift; sourceTree = "<group>"; };
 		8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Validation.swift; sourceTree = "<group>"; };
+		D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceMerge.swift; sourceTree = "<group>"; };
 		8D3CC1E357F51E601A4EB041 /* WatchCommandDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCommandDispatcher.swift; sourceTree = "<group>"; };
 		918697C6C7EAE13B14A19AED /* MagicPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicPacket.swift; sourceTree = "<group>"; };
 		966A1222BE1A0937DEB16664 /* UpdateCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheckTests.swift; sourceTree = "<group>"; };
@@ -220,6 +222,7 @@
 				7B06007E761479C1CDB76BAA /* Haptics.swift */,
 				E782446E7E1A9930552B29B7 /* MetricsUI.swift */,
 				DF93F71D2B0D8D262F8EC5BB /* RemoteDesktop.swift */,
+				D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */,
 				FE04592B5806F06186548C86 /* UpdateCheck.swift */,
 				8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */,
 			);
@@ -460,6 +463,7 @@
 				E4299168D7DA309F263A87DC /* ScheduleEngine.swift in Sources */,
 				18F020CD1AC99B10F0234D0F /* ScheduleScheduler.swift in Sources */,
 				BDE0682B10B47E7803572891 /* SecureStore.swift in Sources */,
+				D0E1F2A3B4C5D6E7F8091A21 /* DeviceMerge.swift in Sources */,
 				2CD34A9BD2CEC4A681C0D3C1 /* UpdateCheck.swift in Sources */,
 				2EE4C4E39542A4110EDB9B19 /* Validation.swift in Sources */,
 				1ACCF3BBFEBF51BD306B4552 /* WatchBridgeService.swift in Sources */,
@@ -548,7 +552,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
@@ -558,7 +562,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.3;
+				MARKETING_VERSION = 2.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager";
 				PRODUCT_NAME = WolManager;
 				SDKROOT = iphoneos;
@@ -579,7 +583,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Wake-on-LAN";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "de.wake-on-lan-manager";
 				INFOPLIST_KEY_WKWatchOnly = NO;
-				MARKETING_VERSION = 2.5.3;
+				MARKETING_VERSION = 2.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager.watch";
 				PRODUCT_NAME = WolManagerWatch;
 				SDKROOT = watchos;
@@ -602,7 +606,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Wake-on-LAN";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "de.wake-on-lan-manager";
 				INFOPLIST_KEY_WKWatchOnly = NO;
-				MARKETING_VERSION = 2.5.3;
+				MARKETING_VERSION = 2.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager.watch";
 				PRODUCT_NAME = WolManagerWatch;
 				SDKROOT = watchos;
@@ -660,7 +664,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
@@ -670,7 +674,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.5.3;
+				MARKETING_VERSION = 2.7.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager";
 				PRODUCT_NAME = WolManager;
 				SDKROOT = iphoneos;

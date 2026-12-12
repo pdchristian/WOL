@@ -110,6 +110,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "applyApiKey":
             applyApiKeyFrom(pStr(p, "id"))
             return devicesJson()
+        case "hostGetDevices":
+            return try await hostGetDevicesJson(p)
+        case "applyHostDevices":
+            return try applyHostDevicesJson(p)
         case "saveSchedule":
             container.repo.saveSchedule(parseSchedule(p))
             container.syncSchedules()
@@ -278,7 +282,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
     private func infoJson() -> [String: Any] {
         [
-            "versionName": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.2",
+            "versionName": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.3",
             "versionCode": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1",
             "protocol": 4,
         ]
@@ -389,6 +393,71 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             maxLogs: (p["maxLogs"] as? Int) ?? cur.maxLogs,
             deviceSort: pStr(p, "deviceSort").isEmpty ? cur.deviceSort : pStr(p, "deviceSort")
         )
+    }
+
+    /*
+     * ── "Von Host laden" (get_devices, Protokoll v12) — Parität zu Bridge.kt ──
+     *
+     * Cache der zuletzt geholten Liste: die UI schickt nur die abgehakten
+     * Zeilen-Indices zurück — die Geräte laufen nicht als JSON durch JS, und
+     * Passwörter würden den Keychain nie verlassen (der Host sendet sie
+     * ohnehin nicht).
+     */
+    private var lastHostRows: [MergeRow]?
+
+    private func hostGetDevicesJson(_ p: [String: Any]) async throws -> [String: Any] {
+        let host = pStr(p, "host")
+        if host.trimmingCharacters(in: .whitespaces).isEmpty { throw BridgeError("no_host") }
+        let (res, fetched) = await container.hostClient.getDevices(host: host,
+                                                                   username: pStr(p, "username"),
+                                                                   password: pStr(p, "password"))
+        if case let .error(msg) = res { throw BridgeError(msg) }
+        guard let data = fetched else { throw BridgeError(HostServiceClient.errGeneric) }
+        let (parsed, skipped) = DeviceMerge.parse(data.devices)
+        let rows = DeviceMerge.plan(parsed, container.repo.snapshot.devices)
+        lastHostRows = rows
+        return [
+            "hostname": data.hostname,
+            "os": data.os,
+            "skippedInvalid": skipped,
+            "rows": rows.map { row in [
+                "i": row.index,
+                "action": row.action.rawValue,
+                "name": row.incoming.name,
+                "mac": row.incoming.mac,
+                "ip": row.incoming.ip,
+                "username": row.incoming.username,
+                "enabled": row.incoming.enabled,
+                "watch": row.incoming.watch,
+                "allow_batch": row.incoming.allowBatch ?? false,
+                "batchCount": row.incoming.batches.count,
+            ] },
+        ]
+    }
+
+    /// Wendet die abgehakten Zeilen an; Password/API-Key bestehender Geräte bleiben.
+    private func applyHostDevicesJson(_ p: [String: Any]) throws -> [String: Any] {
+        guard let rows = lastHostRows else { throw BridgeError("stale") }
+        let indices = ((p["indices"] as? [Any]) ?? []).compactMap { ($0 as? NSNumber)?.intValue }
+        var added = 0
+        var updated = 0
+        for i in indices {
+            guard i >= 0, i < rows.count else { continue }
+            let row = rows[i]
+            let match = row.matchedId.flatMap { id in container.repo.device(id) }
+            // Secrets aus dem Keychain einsetzen — saveDevice schreibt sie
+            // unverändert zurück, das lokale Passwort überlebt das Merge.
+            let withSecrets = match.map { d -> Device in
+                var c = d
+                c.password = container.repo.getPassword(id: d.id)
+                c.apiKey = container.repo.getApiKey(id: d.id)
+                return c
+            }
+            container.repo.saveDevice(DeviceMerge.apply(row.incoming, withSecrets))
+            if match != nil { updated += 1 } else { added += 1 }
+        }
+        lastHostRows = nil
+        return ["added": added, "updated": updated, "devices": devicesJson()]
     }
 
     // ── Metriken / Batch ────────────────────────────────────────────────────
@@ -614,7 +683,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     // ── Update-Check ────────────────────────────────────────────────────────
 
     private func updateCheckJson() async throws -> [String: Any] {
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.2"
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.7.3"
         switch await UpdateCheck.check(current: current) {
         case let .new(version): return ["state": "update", "version": version]
         case .latest: return ["state": "latest"]

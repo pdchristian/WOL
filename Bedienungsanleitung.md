@@ -322,6 +322,14 @@ das Passwort, die auch für Shutdown auf diesem PC verwendet werden).
    Geräte-Import jeden **neuen**, **aktualisierten** und **übersprungenen** Eintrag einzeln
    aufzählt. Erst danach wird übernommen.
 
+> **Auch auf Android und iOS** (Mobil-Version **2.7.3**): dort heißt der Knopf **Von Host laden** im
+> Tab *Verwalten*. Gleiche Vorbereitung – Adresse (auch aus der Netzwerk-Scan-/Statusliste), Benutzer,
+> Passwort – und gleiche Treffer-Regel (**MAC → IP → Name**), aber statt des Assistenten erscheint eine
+> **Abhak-Liste**: neue und aktualisierte Einträge sind vorausgewählt, unveränderte sind abgeblendet.
+> Passwörter und API-Keys bleiben auf dem Telefon (Keychain/Keystore), werden **nie** übertragen und
+> beim Übernehmen **nie** überschrieben; Host-Service jünger als Protokoll **v12** ist Voraussetzung.
+> **Pushen** (v13) bleibt dem Desktop vorbehalten.
+
 ### Inferenz-Erreichbarkeit prüfen
 Der dritte Abschnitt des Bildschirms **Verwalten** beantwortet die Frage, die der Blitz in der Geräteansicht nicht beantworten kann: **„Ist das überwachte API von *diesem* Rechner aus erreichbar, läuft der Dienst dort überhaupt – und wird der hinterlegte API-Key akzeptiert?"**
 

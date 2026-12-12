@@ -25,7 +25,7 @@ Installation auf dem Gerät: APK kopieren und öffnen (Debug-Signatur), z. B.
 `adb install -r dist_onefile\wolmanager-android-html-<version>-debug.apk`
 (`<version>` = `versionName` unten).
 
-Wichtige Parameter: `applicationId de.wolmanager.html`, `versionName 2.7.2`,
+Wichtige Parameter: `applicationId de.wolmanager.html`, `versionName 2.7.3`,
 minSdk 26, compileSdk 34, AGP 8.5.2, Kotlin 2.0.21 – **kein Compose**.
 
 ## Architektur
@@ -58,7 +58,26 @@ Methoden: `snapshot`, `info`, `saveDevice`, `deleteDevice`, `getPassword`,
 `log`, `wake`, `shutdown`, `status`, `ping`, `metrics`, `runBatch`,
 `scanIfaces`, `scanStart`, `scanStop`, `wakeAll`, `refreshStatus`,
 `exportDevices`, `exportCsv`, `importDevices`, `updateCheck`, `vibrate`,
-`remote`.
+`hostGetDevices`, `applyHostDevices`, `remote`.
+
+`hostGetDevices({host,username,password})` / `applyHostDevices({indices})` (**Von Host laden**,
+Mobil-Version **2.7.3**): die Bridge holt die Geräteliste eines anderen PCs über das bestehende
+Host-Service-Kommando `get_devices` (**Protokoll v12**, unverändert) und schickt sie als
+Vergleichsliste zurück (`{hostname, os, skippedInvalid, rows}` mit `i, action, name, mac, ip,
+username, enabled, watch, allow_batch, batchCount` pro Zeile). `app.js` zeigt daraufhin eine
+**Abhak-Liste** im Bottom-Sheet: `new`/`update` vorausgewählt, `unchanged` abgeblendet und
+deaktiviert, Filterfeld, Fußzeile `Neue · Aktualisiert · Übersprungen`, Apply zählt die Haken.
+`applyHostDevices` übernimmt die markierten Zeilen und antwortet `{added, updated, devices}`;
+der Plan liegt zwischenzeitlich in `Bridge.lastHostRows` (danach ohne erfolgreichen Abruf →
+Fehler `stale`). Regeln und Grenzen sind die des Desktop-Imports (`util/DeviceMerge.kt` ist der
+Port von `wol_app/device_merge.py`): Treffer **MAC (normalisiert) → IP (klein) → exakter Name**,
+ nichts wird gelöscht, Grenzen 64/253/64 Zeichen, 8 Merker, 20 Batches, und ein **leerer**
+`watch_processes`-/`batches`-Wert bedeutet *bestehende Liste behalten*. Passwörter und API-Keys
+verlassen das Telefon nie: `get_devices` sendet sie nicht, und beim Anwenden holt die Bridge den
+aktuellen Wert aus dem SecureStore zurück (`repo.snapshot` enthält sie grundsätzlich leer).
+Fehler Zuordnung wie am Desktop: `network_untrusted` / `no_config` / Host ohne v12
+(„Unknown command“) → Toast `load.err.*`. **Push to Hosts (v13) bleibt dem Desktop vorbehalten.**
+Tests: `DeviceMergeTest.kt` (7, im Suite-Lauf mit `.\build_html.ps1 -Tests`).
 
 `apiKeyShareCount({id})` / `applyApiKey({id})` (Parität Desktop, 2026-12-08): nach dem
 Speichern fragt die App, ob der API-Key des gespeicherten Geräts auf **alle anderen**
@@ -199,3 +218,15 @@ Syntax-Check: `node --check app.js && node --check bridge.js`.
   Lokale Host-Variable deshalb `rdpHost` nennen.
 - Theme-Umschaltung wirkt auf `document.documentElement` (`html[data-theme=…]`),
   nicht mehr auf `#phone`.
+- `app.js` und `bridge.js` existieren zweimal (`app/src/main/assets/app/`, `ios/WebApp/`) –
+  Funktions-Hunks immer in **beide** Kopien. Die Section-Kommentare aus `═`-Zeichen sind dabei
+  **schlechte Anker**: die Anzahl der Boxzeichen unterscheidet sich zwischen den Kopien
+  (iOS-Kommentar „Render: Zeitplan“ hat 26 + 30, der Android-Kommentar andere Werte) – immer an
+  Code verankern, danach `diff` beider Kopien als Kontrolle.
+- `getDevices` muss **`send()`** (Rohtext-Hülle) benutzen, nicht `request()`: `request()`
+  verschluckt das `error`-Feld und liefert nur die `message` – die Unterscheidung
+  `network_untrusted` / `no_config` und der Host vor v12 (`Unknown command: get_devices` →
+  Sentinel `ERR_UNSUPPORTED`) braucht aber beides. Auf der iOS-Seite gilt das spiegelbildlich:
+  dort bekommt `requestSync` die alte `status`-Abbildung, dafür existieren jetzt
+  `sendRaw`/`requestRawSync` – das `HostResult`-Enum darf **keine** neuen Cases bekommen
+  (andere `switch`e sind erschöpfend, hier kompiliert nichts zur Kontrolle).

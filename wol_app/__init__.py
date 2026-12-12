@@ -25,4 +25,4 @@ __version__ = "2.7.2"
 # Android/iOS WebView clients — 2.7.2: the mobile line is kept synchronised
 # with the desktop again; the WebView clients shipped the model tile,
 # inference bolt and the shared password/API-key prompts.
-MOBILE_VERSION = "2.7.2"
+MOBILE_VERSION = "2.7.3"

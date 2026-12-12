@@ -37,7 +37,13 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
         data class Error(val message: String) : HostResult
     }
 
-    private suspend fun request(
+    /**
+     * Transport-Kern: eine Anfrage → eine Antwort → schließen. Liefert den
+     * rohen Antwort-Body (Status-Feld egal) oder einen Transport-Fehler.
+     * Die Status-Auswertung liegt bei [request] bzw. bei den Befehlen, die
+     * das `error`-Feld selbst interpretieren müssen ([getDevices]).
+     */
+    private suspend fun send(
         host: String,
         payload: JsonObject,
         timeoutMs: Int,
@@ -63,13 +69,24 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
                 } catch (_: Exception) {
                     return@use HostResult.Error(ERR_BAD_RESPONSE)
                 }
-                val status = obj["status"]?.jsonPrimitive?.content
-                if (status == "ok") HostResult.Ok(obj)
-                else HostResult.Error(obj["message"]?.jsonPrimitive?.content ?: ERR_GENERIC)
+                HostResult.Ok(obj)
             }
         } catch (e: Exception) {
             HostResult.Error(e.message ?: ERR_GENERIC)
         }
+    }
+
+    /** [send] + Status-Auswertung: status != "ok" → Error mit Host-Meldung. */
+    private suspend fun request(
+        host: String,
+        payload: JsonObject,
+        timeoutMs: Int,
+        maxBytes: Int,
+    ): HostResult = when (val res = send(host, payload, timeoutMs, maxBytes)) {
+        is HostResult.Ok ->
+            if (res.body["status"]?.jsonPrimitive?.content == "ok") res
+            else HostResult.Error(res.body["message"]?.jsonPrimitive?.content ?: ERR_GENERIC)
+        is HostResult.Error -> res
     }
 
     private fun readLimited(reader: BufferedReader, maxBytes: Int): String? {
@@ -124,6 +141,52 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
             put("username", username)
             put("password", password)
         }, CMD_TIMEOUT, MAX_SMALL)
+
+    /**
+     * Geräteliste des Hosts holen („Von Host laden“, Protokoll v12) —
+     * auth- + netzwerk-gated wie [shutdown]. Der Host Service sendet
+     * bewusst NIEMALS Passwörter/API-Keys/Geräte-IDs (deren Master-Key ist
+     * maschinenlokal); die Liste enthält nur öffentliche Felder.
+     *
+     * Returns ([HostResult.Ok], [DevicesResult]) on success — the caller
+     * ([de.wolmanager.html.util.DeviceMerge]) validates/merges the entries.
+     * On failure the second element is null and [HostResult.Error] carries a
+     * sentinel code for the UI: [ERR_NETWORK_UNTRUSTED], [ERR_NO_CONFIG] or
+     * [ERR_UNSUPPORTED] (host predates v12); other errors keep the raw message.
+     */
+    data class DevicesResult(val hostname: String, val os: String, val devices: List<JsonObject>)
+
+    suspend fun getDevices(
+        host: String,
+        username: String,
+        password: String,
+    ): Pair<HostResult, DevicesResult?> {
+        val res = send(host, buildJsonObject {
+            put("command", "get_devices")
+            put("username", username)
+            put("password", password)
+        }, CMD_TIMEOUT, MAX_DEVICES)
+        if (res is HostResult.Error) return res to null
+        val body = (res as HostResult.Ok).body
+        if (body["status"]?.jsonPrimitive?.content == "ok") {
+            val devices = (body["devices"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+            val info = DevicesResult(
+                hostname = body["hostname"]?.jsonPrimitive?.content ?: "",
+                os = body["os"]?.jsonPrimitive?.content ?: "",
+                devices = devices,
+            )
+            return res to info
+        }
+        val code = body["error"]?.jsonPrimitive?.content.orEmpty()
+        val message = body["message"]?.jsonPrimitive?.content.orEmpty()
+        val mapped: HostResult = when {
+            code == "network_untrusted" -> HostResult.Error(ERR_NETWORK_UNTRUSTED)
+            code == "no_config" -> HostResult.Error(ERR_NO_CONFIG)
+            message.startsWith("Unknown command") -> HostResult.Error(ERR_UNSUPPORTED)
+            else -> HostResult.Error(message.ifBlank { ERR_GENERIC })
+        }
+        return mapped to null
+    }
 
     suspend fun reboot(host: String, username: String, password: String): HostResult =
         request(host, buildJsonObject {
@@ -246,8 +309,15 @@ class HostServiceClient(private val port: Int = DEFAULT_PORT) {
         private const val MAX_SMALL = 4096
         private const val MAX_METRICS = 16384
         private const val MAX_BATCH = 131072
+        /* get_devices überträgt eine komplette Gerätekonfiguration (Batches inklusive)
+           — gleiches Limit wie der Desktop-Client (_MAX_DEVICES_BYTES, 200 Geräte). */
+        private const val MAX_DEVICES = 4194304
         const val ERR_NO_RESPONSE = "host_unreachable"
         const val ERR_BAD_RESPONSE = "bad_response"
         const val ERR_GENERIC = "error"
+        /* get_devices-Fehlercodes (Sentinels, von der UI übersetzt): */
+        const val ERR_NETWORK_UNTRUSTED = "network_untrusted"
+        const val ERR_NO_CONFIG = "no_config"
+        const val ERR_UNSUPPORTED = "unsupported"
     }
 }

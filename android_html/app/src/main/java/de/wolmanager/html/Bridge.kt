@@ -18,6 +18,7 @@ import de.wolmanager.html.data.SharedSecret
 import de.wolmanager.html.net.HostServiceClient
 import de.wolmanager.html.net.NetworkScanner
 import de.wolmanager.html.util.Csv
+import de.wolmanager.html.util.DeviceMerge
 import de.wolmanager.html.util.RemoteDesktop
 import de.wolmanager.html.util.UpdResult
 import de.wolmanager.html.util.UpdateCheck
@@ -162,6 +163,8 @@ class Bridge(
         "exportDevices" -> { exportDevices(); JsonPrimitive(true) }
         "exportCsv" -> { exportCsv(); JsonPrimitive(true) }
         "importDevices" -> { importDevices(); JsonPrimitive(true) }
+        "hostGetDevices" -> hostGetDevicesJson(p.str("host"), p.str("username"), p.str("password"))
+        "applyHostDevices" -> applyHostDevicesJson(p)
         "updateCheck" -> updateCheckJson()
         "vibrate" -> { host.vibrate(p.opt("ms")?.jsonPrimitive?.intOrNull?.toLong() ?: 12); JsonPrimitive(true) }
         "remote" -> remoteJson(p.str("id"), p.str("mode"))
@@ -599,6 +602,73 @@ class Bridge(
             Base64.getDecoder().decode(value).size >= 13
         } catch (_: Exception) {
             false
+        }
+    }
+
+    // ── Von Host laden (get_devices, Protokoll v12) ───────────────────────────
+
+    /**
+     * Cache der zuletzt geholten Liste: die UI schickt nur die abgehakten
+     * Zeilen-Indices zurück — die Geräte laufen nicht als JSON durch JS,
+     * und Passwörter würden den SecureStore nie verlassen (der Host sendet
+     * sie ohnehin nicht).
+     */
+    private var lastHostRows: List<DeviceMerge.Row>? = null
+
+    private suspend fun hostGetDevicesJson(host: String, username: String, password: String): JsonElement {
+        if (host.isBlank()) fail("no_host")
+        val (res, info) = container.hostClient.getDevices(host, username, password)
+        if (res is HostServiceClient.HostResult.Error) fail(res.message)
+        val fetched = info ?: fail(HostServiceClient.ERR_GENERIC)
+        val (parsed, skipped) = DeviceMerge.parse(fetched.devices)
+        val rows = DeviceMerge.plan(parsed, container.repo.snapshot.value.devices)
+        lastHostRows = rows
+        return buildJsonObject {
+            put("hostname", fetched.hostname)
+            put("os", fetched.os)
+            put("skippedInvalid", skipped)
+            put("rows", JsonArray(rows.map { row ->
+                buildJsonObject {
+                    put("i", row.index)
+                    put("action", row.action)
+                    put("name", row.incoming.name)
+                    put("mac", row.incoming.mac)
+                    put("ip", row.incoming.ip)
+                    put("username", row.incoming.username)
+                    put("enabled", row.incoming.enabled)
+                    put("watch", JsonArray(row.incoming.watch.map { JsonPrimitive(it) }))
+                    put("allow_batch", row.incoming.allowBatch ?: false)
+                    put("batchCount", row.incoming.batches.size)
+                }
+            }))
+        }
+    }
+
+    /** Wendet die abgehakten Zeilen an; Password/API-Key bestehender Geräte bleiben. */
+    private fun applyHostDevicesJson(p: JsonObject): JsonElement {
+        val rows = lastHostRows ?: fail("stale")
+        val indices = (p["indices"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.intOrNull } ?: emptyList()
+        var added = 0
+        var updated = 0
+        for (i in indices) {
+            val row = rows.getOrNull(i) ?: continue
+            val match = row.matchedId?.let { id ->
+                container.repo.snapshot.value.devices.firstOrNull { it.id == id }
+            }
+            // Secrets aus dem SecureStore einsetzen — saveDevice schreibt sie
+            // unverändert zurück, das lokale Passwort überlebt das Merge.
+            val withSecrets = match?.copy(
+                password = container.repo.getPassword(match.id),
+                apiKey = container.repo.getApiKey(match.id),
+            )
+            container.repo.saveDevice(DeviceMerge.apply(row.incoming, withSecrets))
+            if (match != null) updated++ else added++
+        }
+        lastHostRows = null
+        return buildJsonObject {
+            put("added", added)
+            put("updated", updated)
+            put("devices", devicesJson())
         }
     }
 

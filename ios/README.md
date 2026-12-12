@@ -27,7 +27,7 @@ ios/
 │   ├── Sched/                  # ScheduleEngine + BGAppRefreshTask
 │   ├── Util/                   # Validation, Csv, UpdateCheck, Haptics, RemoteDesktop, MetricsUI
 │   ├── Watch/                  # WatchBridgeService (WCSession) + WatchCommandDispatcher
-│   └── WebView/                # Bridge (27 Methoden), WebViewController, DocumentPicker
+│   └── WebView/                # Bridge (29 Methoden), WebViewController, DocumentPicker
 ├── WolManagerWatch/            # Apple-Watch-App (SwiftUI, watchOS 10+)
 │   ├── WatchApp.swift          # @main + AppState (Geräte, Wake/Shutdown, Batches, Polling)
 │   ├── Models.swift            # WatchDevice / WatchBatch / WatchMetrics / WatchProcess (Codable)
@@ -64,6 +64,14 @@ open WolManager.xcodeproj
 ```
 
 Das Projekt ist bereits checkt; nur das Signing-Team eintragen.
+
+> **Neue Quelldateien:** ohne `xcodegen` (z. B. auf Windows) muss eine neue `.swift`
+> **von Hand** in `WolManager.xcodeproj/project.pbxproj` eingetragen werden — vier Einträge
+> mit je einer frischen 24-Hex-ID: `PBXBuildFile`, `PBXFileReference`, `children` der
+> Ziel-Gruppe und `Sources`-Phase. Test-Dateien an eine bestehende Testklasse anhängen
+> (z. B. `DeviceMergeTests` in `ValidationTests.swift`) spart den fünften Eintrag.
+> `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in der pbxproj sind nicht automatisch
+> aktuell — `xcodegen generate` auf dem Mac zieht sie aus `project.yml`.
 
 ### Tests
 
@@ -129,6 +137,18 @@ Identisch zu `android_html/`: `window.Android.call(callId, method, paramsJson)`
 `{ok, host, username, passwordCopied, hasPassword}` (Fehler
 `remote.notinstalled` / `remote.nohost`). Details: `WolManager/WebView/Bridge.swift`,
 `WolManager/Util/RemoteDesktop.swift`.
+
+Seit Mobil-2.7.3 zusätzlich `hostGetDevices {host,username,password}` →
+`{hostname, os, skippedInvalid, rows}` und `applyHostDevices {indices}` →
+`{added, updated, devices}` („Von Host laden“, Host-Service **v12**): die abgerufene Liste wird in
+`Bridge.lastHostRows` gepuffert (Apply ohne vorheriges Fetch → `stale`), Vergleich und Übernehmen
+passieren in `WolManager/Util/DeviceMerge.swift` (Port von `wol_app/device_merge.py` — Treffer
+MAC → IP → Name, Grenzen 64/253/64, leere `watch_processes`/`batches` bedeuten *behalten*).
+Passwort und API-Key werden beim Anwenden aus dem Keychain zurückgelesen (`getPassword` /
+`getApiKey`) und niemals übers Netz geschickt; `HostServiceClient.getDevices` nutzt `sendRaw` /
+`requestRawSync`, weil die Fehlercodes (`no_config`, `network_untrusted`) und die
+„Unknown command“-Meldung eines Hosts < v12 aus dem vollen Body gelesen werden müssen —
+das `HostResult`-Enum bekommt deshalb **keine** neuen Cases.
 
 ## Apple-Watch-App (`WolManagerWatch/`)
 

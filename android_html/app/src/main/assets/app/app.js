@@ -39,6 +39,28 @@ de:{
  "manage.scan.search":"Suche in Ergebnissen (Name, IP, MAC)…",
  "manage.scan.noresults":"Keine Ergebnisse entsprechen der Suche.",
  "manage.dns":"  |  DNS: {dns}",
+ /* Von Host laden */
+ "manage.load":"Von Host laden",
+ "load.title":"Von Host laden","load.subtitle":"Geräteliste eines anderen WOL-Managers übernehmen",
+ "load.banner":"Der Quell-Host sendet niemals Passwörter oder API-Keys – vorhandene Passwörter bleiben erhalten.",
+ "load.tab.devices":"Bekanntes Gerät","load.tab.manual":"Manuell",
+ "load.pick.filter":"Gerät suchen (Name, IP, Benutzer)…","load.pick.empty":"Kein passendes Gerät mit IP-Adresse gefunden.",
+ "load.pick.nopw":"ohne Passwort",
+ "load.host":"Host / IP-Adresse:","load.user":"Benutzer:","load.pass":"Passwort:",
+ "load.pw.hint":"Anmeldung am Host-Service des Quell-PCs",
+ "load.connect":"Verbinden","load.connecting":"Verbinde…","load.back":"Zurück",
+ "load.merge.title":"Geräte übernehmen","load.merge.sub":"{count} Gerät(e) von {host}",
+ "load.skipped":"{count} ungültige Einträge übersprungen",
+ "merge.new":"neu","merge.update":"aktualisieren","merge.unchanged":"unverändert",
+ "load.watch":"{count} Watch","load.batch":"{count} Batch(es)",
+ "load.apply":"Übernehmen ({count})","load.none":"Bitte mindestens ein Gerät abhaken.",
+ "load.summary":"Von Host laden: {added} neu, {updated} aktualisiert",
+ "load.err.no_pw":"Ohne Passwort kann kein Host abgefragt werden – die Anmeldung am Host-Service ist erforderlich.",
+ "load.err.network":"Das Netzwerkprofil des Hosts ist öffentlich – der Host-Service lädt nur in vertrauenswürdigen Netzen.",
+ "load.err.no_config":"Dieser Benutzer hat keine WOL-Manager-Konfiguration auf diesem Host.",
+ "load.err.unsupported":"Der Host-Service ist zu alt für „Von Host laden“ – bitte aktualisieren.",
+ "load.err.unreachable":"Host nicht erreichbar (Port 8765). Läuft der Host-Service?",
+ "load.err.bad":"Die Antwort des Hosts ist nicht lesbar.",
  "edit.title":"Bearbeiten","edit.delete":"Löschen",
  "del.title":"Löschung bestätigen","del.message":'Möchten Sie das Gerät "{name}" wirklich löschen?',
  "imp.done":"{count} Gerät(e) importiert.","exp.done":"Export nach {name} ({count} Einträge).",
@@ -177,6 +199,28 @@ en:{
  "manage.scan.search":"Search results (name, IP, MAC)…",
  "manage.scan.noresults":"No results match the search.",
  "manage.dns":"  |  DNS: {dns}",
+ /* Von Host laden */
+ "manage.load":"Load from Host",
+ "load.title":"Load from Host","load.subtitle":"Import the device list of another WOL Manager",
+ "load.banner":"The source host never sends passwords or API keys – existing passwords are kept.",
+ "load.tab.devices":"Known device","load.tab.manual":"Manual",
+ "load.pick.filter":"Search device (name, IP, user)…","load.pick.empty":"No matching device with an IP address found.",
+ "load.pick.nopw":"no password",
+ "load.host":"Host / IP address:","load.user":"Username:","load.pass":"Password:",
+ "load.pw.hint":"Host Service sign-in on the source PC",
+ "load.connect":"Connect","load.connecting":"Connecting…","load.back":"Back",
+ "load.merge.title":"Apply devices","load.merge.sub":"{count} device(s) from {host}",
+ "load.skipped":"{count} invalid entries skipped",
+ "merge.new":"new","merge.update":"update","merge.unchanged":"unchanged",
+ "load.watch":"{count} watch","load.batch":"{count} batch(es)",
+ "load.apply":"Apply ({count})","load.none":"Please tick at least one device.",
+ "load.summary":"Load from host: {added} new, {updated} updated",
+ "load.err.no_pw":"A password is required – the Host Service needs a sign-in.",
+ "load.err.network":"The host's network profile is public – the Host Service only loads on trusted networks.",
+ "load.err.no_config":"This user has no WOL Manager configuration on that host.",
+ "load.err.unsupported":"The Host Service is too old for \"Load from Host\" – please update it.",
+ "load.err.unreachable":"Host unreachable (port 8765). Is the Host Service running?",
+ "load.err.bad":"The host's response could not be read.",
  "edit.title":"Edit","edit.delete":"Delete",
  "del.title":"Confirm deletion","del.message":'Do you really want to delete the device "{name}"?',
  "scan.known":"known","scan.new":"new",
@@ -308,6 +352,28 @@ fr:{
  "manage.scan.search":"Rechercher dans les résultats (nom, IP, MAC)…",
  "manage.scan.noresults":"Aucun résultat ne correspond à la recherche.",
  "manage.dns":"  |  DNS : {dns}",
+ /* Chargement depuis un hôte */
+ "manage.load":"Charger depuis un hôte",
+ "load.title":"Charger depuis un hôte","load.subtitle":"Importer la liste d'appareils d'un autre WOL Manager",
+ "load.banner":"L'hôte source n'envoie jamais de mots de passe ni de clés API – les mots de passe existants sont conservés.",
+ "load.tab.devices":"Appareil connu","load.tab.manual":"Manuel",
+ "load.pick.filter":"Rechercher l'appareil (nom, IP, utilisateur)…","load.pick.empty":"Aucun appareil correspondant avec adresse IP trouvé.",
+ "load.pick.nopw":"sans mot de passe",
+ "load.host":"Hôte / adresse IP :","load.user":"Utilisateur :","load.pass":"Mot de passe :",
+ "load.pw.hint":"Connexion au Host Service du PC source",
+ "load.connect":"Connecter","load.connecting":"Connexion…","load.back":"Retour",
+ "load.merge.title":"Appliquer les appareils","load.merge.sub":"{count} appareil(s) de {host}",
+ "load.skipped":"{count} entrées invalides ignorées",
+ "merge.new":"nouveau","merge.update":"mettre à jour","merge.unchanged":"inchangé",
+ "load.watch":"{count} surveillance(s)","load.batch":"{count} lot(s)",
+ "load.apply":"Appliquer ({count})","load.none":"Veuillez cocher au moins un appareil.",
+ "load.summary":"Chargement : {added} nouveau(x), {updated} mis à jour",
+ "load.err.no_pw":"Un mot de passe est requis – la connexion au Host Service est nécessaire.",
+ "load.err.network":"Le profil réseau de l'hôte est public – le Host Service ne charge que sur les réseaux fiables.",
+ "load.err.no_config":"Cet utilisateur n'a aucune configuration WOL Manager sur cet hôte.",
+ "load.err.unsupported":"Le Host Service est trop ancien pour « Charger depuis un hôte » – veuillez le mettre à jour.",
+ "load.err.unreachable":"Hôte injoignable (port 8765). Le Host Service fonctionne-t-il ?",
+ "load.err.bad":"La réponse de l'hôte est illisible.",
  "edit.title":"Modifier","edit.delete":"Supprimer",
  "del.title":"Confirmer la suppression","del.message":'Voulez-vous vraiment supprimer l\'appareil "{name}" ?',
  "scan.known":"connu","scan.new":"nouveau",
@@ -439,6 +505,28 @@ es:{
  "manage.scan.search":"Buscar en los resultados (nombre, IP, MAC)…",
  "manage.scan.noresults":"Ningún resultado coincide con la búsqueda.",
  "manage.dns":"  |  DNS: {dns}",
+ /* Cargar desde un host */
+ "manage.load":"Cargar desde un host",
+ "load.title":"Cargar desde un host","load.subtitle":"Importar la lista de dispositivos de otro WOL Manager",
+ "load.banner":"El host de origen nunca envía contraseñas ni claves API – las contraseñas existentes se conservan.",
+ "load.tab.devices":"Dispositivo conocido","load.tab.manual":"Manual",
+ "load.pick.filter":"Buscar dispositivo (nombre, IP, usuario)…","load.pick.empty":"No se encontró ningún dispositivo coincidiente con dirección IP.",
+ "load.pick.nopw":"sin contraseña",
+ "load.host":"Host / dirección IP:","load.user":"Usuario:","load.pass":"Contraseña:",
+ "load.pw.hint":"Inicio de sesión del Host Service en el PC de origen",
+ "load.connect":"Conectar","load.connecting":"Conectando…","load.back":"Atrás",
+ "load.merge.title":"Aplicar dispositivos","load.merge.sub":"{count} dispositivo(s) de {host}",
+ "load.skipped":"{count} entradas no válidas omitidas",
+ "merge.new":"nuevo","merge.update":"actualizar","merge.unchanged":"sin cambios",
+ "load.watch":"{count} vigilancia(s)","load.batch":"{count} lote(s)",
+ "load.apply":"Aplicar ({count})","load.none":"Marque al menos un dispositivo.",
+ "load.summary":"Carga desde host: {added} nuevos, {updated} actualizados",
+ "load.err.no_pw":"Se requiere contraseña – el Host Service necesita un inicio de sesión.",
+ "load.err.network":"El perfil de red del host es público – el Host Service solo carga en redes de confianza.",
+ "load.err.no_config":"Este usuario no tiene configuración de WOL Manager en ese host.",
+ "load.err.unsupported":"El Host Service es demasiado antiguo para \"Cargar desde un host\" – actualícelo.",
+ "load.err.unreachable":"Host inaccesible (puerto 8765). ¿Está ejecutándose el Host Service?",
+ "load.err.bad":"La respuesta del host no se pudo leer.",
  "edit.title":"Editar","edit.delete":"Eliminar",
  "del.title":"Confirmar eliminación","del.message":'¿Realmente quiere eliminar el dispositivo "{name}"?',
  "scan.known":"conocido","scan.new":"nuevo",
@@ -555,6 +643,8 @@ const state = {
   schedules: [],
   logs: [],
   scan: { running:false, results:[], shown:false, ifaces:[], search:"" },
+  load: { step:0, mode:"dev", q:"", pickedId:"", host:"", user:"", pass:"",
+          rows:[], hostname:"", skipped:0, checked:{}, busy:false },
   con: { lines:[], running:false, exit:null, dur:null, timer:null },
   upd: "",
 };
@@ -564,7 +654,7 @@ const Native = (typeof window !== "undefined" && window.Native) ? window.Native 
 
 /* Versionsname kommt von nativ ("info" → BuildConfig); Fallback nur für Browser-Vorschau.
    Die verbindliche Nummer steht in wol_app/__init__.py (wird beim Build synchronisiert). */
-let APP_VERSION = "2.7.2";
+let APP_VERSION = "2.7.3";
 
 /* Reine Laufzeit-Felder pro Gerät (nie persistiert). */
 function rtDefaults() {
@@ -1526,6 +1616,7 @@ function renderManage() {
     <div class="toolbar" style="flex-wrap:wrap">
       <button class="btn primary small" data-act="add-device">${esc(t("manage.add"))}</button>
       <button class="btn small" data-act="import">${esc(t("manage.import"))}</button>
+      <button class="btn small" data-act="load-host">${esc(t("manage.load"))}</button>
       <button class="btn small" data-act="export">${esc(t("manage.export"))}</button>
     </div>
     <div class="search">🔍<input placeholder="${esc(t("devices.search"))}" value="${esc(state.ui.manageSearch)}" data-act="manage-search"></div>
@@ -1564,6 +1655,141 @@ function renderManage() {
           <span class="mono">${esc(r.ip)}${r.mac ? " · " + esc(r.mac) : ""}</span></div>
         <button class="btn small" style="border-color:var(--accent);color:var(--accent)" data-act="scan-add" data-i="${i}">${esc(t("manage.add.btn"))}</button>
       </div>`).join("")}</div>` : `<div class="empty">${esc(t("manage.scan.noresults"))}</div>`) : ""}`;
+}
+
+/* ════════════════ Von Host laden (get_devices, Protokoll v12) ══════════════
+   Parität Desktop „Load from Host": Connect (bekanntes Gerät mit gespeichertem
+   Passwort vorbefüllt, oder manuelle Eingabe) → Checkbox-Liste der Geräteliste
+   des Hosts (neu/aktualisieren/unverändert) → Anwenden. Der Host sendet nie
+   Passwörter/API-Keys; lokale Secrets bleiben erhalten (device_merge-Regeln). */
+const LOAD_ERR_KEYS = {
+  network_untrusted: "load.err.network",
+  no_config: "load.err.no_config",
+  unsupported: "load.err.unsupported",
+  host_unreachable: "load.err.unreachable",
+  bad_response: "load.err.bad",
+};
+function loadErrorText(err) {
+  const msg = String(err || "error");
+  return LOAD_ERR_KEYS[msg] ? t(LOAD_ERR_KEYS[msg]) : msg;
+}
+function loadCandidates() {
+  const q = (state.load.q || "").toLowerCase();
+  return state.devices
+    .filter(d => d.ip && (!q || (d.name + " " + d.ip + " " + d.username).toLowerCase().includes(q)))
+    .sort((a, b) => (Number(b.hasPassword) - Number(a.hasPassword)) || a.name.localeCompare(b.name));
+}
+/* Werte der Connect-Felder vor jedem Re-render sichern (Tabs/Back verwüürfen sonst die Eingabe). */
+function captureLoadFields() {
+  const L = state.load;
+  if ($("#l-host")) L.host = $("#l-host").value;
+  if ($("#l-user")) L.user = $("#l-user").value;
+  if ($("#l-pass")) L.pass = $("#l-pass").value;
+}
+function openLoadSheet() {
+  state.load = { step: 0, mode: "dev", q: "", pickedId: "", host: "", user: "", pass: "",
+                 rows: [], hostname: "", skipped: 0, checked: {}, busy: false };
+  renderLoadSheet();
+}
+function renderLoadSheet() {
+  const L = state.load;
+  if (L.step === 1) return renderLoadMerge();
+  const cands = loadCandidates();
+  openSheet(`
+    <div class="grab"></div><h2>${esc(t("load.title"))}</h2>
+    <div class="pageSub">${esc(t("load.subtitle"))}</div>
+    <p style="font-size:12.5px;line-height:1.5;color:var(--text-dim)">${esc(t("load.banner"))}</p>
+    <div class="toolbar">
+      <button class="btn small ${L.mode === "dev" ? "primary" : ""}" data-act="load-tab-dev">${esc(t("load.tab.devices"))}</button>
+      <button class="btn small ${L.mode === "man" ? "primary" : ""}" data-act="load-tab-man">${esc(t("load.tab.manual"))}</button>
+    </div>
+    ${L.mode === "dev" ? `
+    <div class="search">🔍<input placeholder="${esc(t("load.pick.filter"))}" value="${esc(L.q)}" data-act="load-filter"></div>
+    ${cands.length ? `<div class="panel">${cands.map((d, i) => `
+      ${i ? '<div class="sep"></div>' : ""}
+      <div class="row64" data-act="load-pick" data-id="${d.id}"
+           style="${L.pickedId === d.id ? "outline:1.5px solid var(--accent);border-radius:10px" : ""}">
+        <div class="rowInfo"><div class="rowTitle">${esc(d.name)}
+          ${d.hasPassword ? "" : `<span class="badge known">${esc(t("load.pick.nopw"))}</span>`}</div>
+          <span class="mono">${esc(d.ip)}${d.username ? " · " + esc(d.username) : ""}</span></div>
+      </div>`).join("")}</div>` : `<div class="empty">${esc(t("load.pick.empty"))}</div>`}` : ""}
+    <div class="field"><label>${esc(t("load.host"))}</label>
+      <input class="inp" id="l-host" value="${esc(L.host)}" placeholder="${esc(t("ph.ip"))}" maxlength="253"></div>
+    <div class="field"><label>${esc(t("load.user"))}</label>
+      <input class="inp" id="l-user" value="${esc(L.user)}" placeholder="${esc(t("ph.user"))}" autocomplete="off"></div>
+    <div class="field"><label>${esc(t("load.pass"))}</label>
+      <input class="inp" id="l-pass" type="password" value="${esc(L.pass)}"
+        placeholder="${esc(t("load.pw.hint"))}" autocomplete="new-password"></div>
+    <div class="sheetbtns" style="justify-content:flex-end">
+      <button class="btn" data-act="sheet-close">${esc(t("dev.cancel"))}</button>
+      <button class="btn primary" data-act="load-connect" ${L.busy ? "disabled" : ""}>
+        ${L.busy ? '<span class="spin"></span> ' + esc(t("load.connecting")) : esc(t("load.connect"))}</button>
+    </div>`);
+}
+function doLoadPick(id) {
+  const d = byId(id); if (!d) return;
+  captureLoadFields();
+  const L = state.load;
+  L.pickedId = d.id; L.host = d.ip; L.user = d.username || "";
+  if (!d.hasPassword) L.pass = "";
+  renderLoadSheet();
+  /* Passwort nur direkt ins Feld schreiben (kein Re-render → Fokus bleibt). */
+  if (d.hasPassword) Native.call("getPassword", { id: d.id }).then(res => {
+    if (res.ok && res.data && state.load.pickedId === d.id) {
+      state.load.pass = String(res.data);
+      const el = $("#l-pass"); if (el) el.value = state.load.pass;
+    }
+  });
+}
+function doLoadConnect() {
+  captureLoadFields();
+  const L = state.load;
+  L.host = L.host.trim(); L.user = L.user.trim();
+  if (!L.host || !(RE_IP.test(L.host) || RE_HOST.test(L.host))) { toast(t("err.ip_msg"), true); return; }
+  if (!L.pass) { toast(t("load.err.no_pw"), true); return; }
+  L.busy = true; renderLoadSheet();
+  Native.call("hostGetDevices", { host: L.host, username: L.user, password: L.pass }).then(res => {
+    L.busy = false;
+    if (!res.ok) { renderLoadSheet(); toast(loadErrorText(res.error), true); return; }
+    L.rows = res.data.rows || [];
+    L.hostname = res.data.hostname || L.host;
+    L.skipped = res.data.skippedInvalid || 0;
+    L.checked = {}; L.rows.forEach(r => { if (r.action !== "unchanged") L.checked[r.i] = true; });
+    L.step = 1;
+    renderLoadSheet();
+  });
+}
+function renderLoadMerge() {
+  const L = state.load;
+  const sel = r => r.action !== "unchanged" && !!L.checked[r.i];
+  const count = L.rows.filter(sel).length;
+  openSheet(`
+    <div class="grab"></div><h2>${esc(t("load.merge.title"))}</h2>
+    <div class="pageSub">${esc(t("load.merge.sub", { count: L.rows.length, host: L.hostname }))}${L.skipped ? " · " + esc(t("load.skipped", { count: L.skipped })) : ""}</div>
+    ${L.rows.length ? `<div class="panel">${L.rows.map((r, p) => `
+      ${p ? '<div class="sep"></div>' : ""}
+      <div class="row64">
+        <div class="toggle ${sel(r) ? "on" : ""}" ${r.action !== "unchanged" ? `data-act="load-check" data-i="${r.i}"` : 'style="opacity:.3"'}></div>
+        <div class="rowInfo"><div class="rowTitle ${r.action === "unchanged" ? "dis" : ""}">${esc(r.name)}
+          <span class="badge ${r.action === "new" ? "new" : r.action === "update" ? "badgeInfo" : "known"}">${esc(t("merge." + r.action))}</span></div>
+          <span class="mono">${esc([r.ip, r.mac].filter(Boolean).join(" · "))}${r.watch && r.watch.length ? " · " + esc(t("load.watch", { count: r.watch.length })) : ""}${r.batchCount ? " · " + esc(t("load.batch", { count: r.batchCount })) : ""}</span></div>
+      </div>`).join("")}</div>` : `<div class="empty">${esc(t("devices.empty"))}</div>`}
+    <div class="sheetbtns" style="justify-content:flex-end">
+      <button class="btn" data-act="load-back">${esc(t("load.back"))}</button>
+      <button class="btn primary" data-act="load-apply" ${count ? "" : "disabled"}>${esc(t("load.apply", { count }))}</button>
+    </div>`);
+}
+function doLoadApply() {
+  const L = state.load;
+  const idx = L.rows.filter(r => r.action !== "unchanged" && L.checked[r.i]).map(r => r.i);
+  if (!idx.length) { toast(t("load.none"), true); return; }
+  Native.call("applyHostDevices", { indices: idx }).then(res => {
+    if (!res.ok) { toast(loadErrorText(res.error), true); return; }
+    applyDevices(res.data.devices);
+    closeSheet(); renderDevices(); renderManage(); renderSched();
+    const msg = t("load.summary", { added: res.data.added || 0, updated: res.data.updated || 0 });
+    toast(msg); logIt("—", "info", msg);
+  });
 }
 
 /* ══════════════════════════ Render: Zeitplan ══════════════════════════════ */
@@ -1897,9 +2123,18 @@ document.addEventListener("click", ev => {
     /* ── Verwalten ── */
     case "add-device": openDeviceSheet(null); break;
     case "import": Native.call("importDevices", {}); break;
+    case "load-host": openLoadSheet(); break;
     case "export": Native.call("exportDevices", {}); break;
     case "scan": startScan(); break;
     case "scan-add": { const r = state.scan.results[+el.dataset.i]; scanAdd(r.host, r.ip, r.mac); break; }
+    /* ── Von Host laden ── */
+    case "load-tab-dev": captureLoadFields(); state.load.mode = "dev"; renderLoadSheet(); break;
+    case "load-tab-man": captureLoadFields(); state.load.mode = "man"; renderLoadSheet(); break;
+    case "load-pick": doLoadPick(id); break;
+    case "load-connect": doLoadConnect(); break;
+    case "load-back": captureLoadFields(); state.load.step = 0; renderLoadSheet(); break;
+    case "load-check": { const i = +el.dataset.i; state.load.checked[i] = !state.load.checked[i]; renderLoadMerge(); break; }
+    case "load-apply": doLoadApply(); break;
     case "sheet-close": closeSheet(); break;
     case "confirm-yes": { const fn = state.ui.confirmFn; state.ui.confirmFn = null; closeSheet(); fn && fn(); break; }
     case "edit-toggle": {
@@ -2046,6 +2281,8 @@ document.addEventListener("input", ev => {
     const n = document.querySelector('[data-act="search"]'); if (n) { n.focus(); n.setSelectionRange(el.selectionStart, el.selectionStart); } }
   if (act === "manage-search") { state.ui.manageSearch = el.value; renderManage();
     const n = document.querySelector('[data-act="manage-search"]'); if (n) { n.focus(); n.setSelectionRange(el.selectionStart, el.selectionStart); } }
+  if (act === "load-filter") { state.load.q = el.value; renderLoadSheet();
+    const n = document.querySelector('[data-act="load-filter"]'); if (n) { n.focus(); n.setSelectionRange(el.selectionStart, el.selectionStart); } }
   if (act === "scan-search") { state.scan.search = el.value; renderManage();
     const n = document.querySelector('[data-act="scan-search"]'); if (n) { n.focus(); n.setSelectionRange(el.selectionStart, el.selectionStart); } }
   if (act === "sched-search") { state.ui.schedSearch = el.value; renderSched();
