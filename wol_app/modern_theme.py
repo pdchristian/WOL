@@ -580,6 +580,12 @@ QMessageBox QLabel {{ color: {t['text']}; background: transparent; }}
     background: {t['surface_hover']}; color: {t['text_faint']};
     border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600;
 }}
+/* Push preview: device ticked off — it is never sent to the target */
+#tagSkipped {{
+    background: transparent; color: {t['text_faint']};
+    border: 1px dashed {t['border']};
+    border-radius: 6px; padding: 0 6px; font-size: 11px; font-weight: 600;
+}}
 #mergePwNote {{ color: {t['text_faint']}; font-size: 11px; font-style: italic; }}
 #mergeChanges {{ color: {t['text_dim']}; font-size: 12px; }}
 #mergeSummary {{ color: {t['text']}; font-size: 13px; font-weight: 600; }}

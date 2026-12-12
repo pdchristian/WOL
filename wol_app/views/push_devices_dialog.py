@@ -13,7 +13,10 @@ Steps:
 2. **Preview** — for every target the service's current ``get_devices``
    list is fetched and the merge planned locally
    (:func:`wol_app.device_merge.plan_merge`, arguments swapped); the user
-   opts rows in/out per target. Devices that only exist on the target are
+   opts every row in or out per target — a ticked-off device is simply not
+   sent, so the target keeps its own values for it. The selection is stored
+   per plan (``plan["selected"]``), not in the widgets, so it survives
+   switching between targets. Devices that only exist on the target are
    shown as "keeps" rows — nothing is ever deleted.
 3. **Push + result** — :func:`wol_app.host_service_client.set_devices`
    applies the merge on each target; the result lists per-target counts.
@@ -70,6 +73,7 @@ _TAG_OBJECT = {
     ACTION_UNCHANGED: "tagUnchanged",
     ACTION_INVALID: "tagInvalid",
     "keeps": "tagKeeps",
+    "skipped": "tagSkipped",
 }
 _TAG_KEY = {
     ACTION_NEW: "merge.tag.new",
@@ -77,6 +81,7 @@ _TAG_KEY = {
     ACTION_UNCHANGED: "merge.tag.unchanged",
     ACTION_INVALID: "merge.tag.invalid",
     "keeps": "push.tag.keeps",
+    "skipped": "push.tag.skipped",
 }
 
 
@@ -135,6 +140,8 @@ class PushDevicesDialog(QDialog):
         self._suppress_checks = False
         self._plans: list[dict] = []   # one per selected target
         self._current = 0
+        # current preview rows: idx -> (checkbox, title, tag)
+        self._pv_ui: dict[int, tuple] = {}
 
         self.setWindowTitle(Translations.tr("push.title"))
 
@@ -636,7 +643,8 @@ class PushDevicesDialog(QDialog):
                 "target": target,
                 "rows": rows,
                 "remote_only": self._remote_only(remote, rows),
-                "checks": [],
+                # one bool per row: invalid rows can never be sent
+                "selected": [row.action != ACTION_INVALID for row in rows],
                 "result": None,
             })
         self._plans = plans
@@ -673,7 +681,6 @@ class PushDevicesDialog(QDialog):
     # ── step 2: preview per target ─────────────────────────────────────
     def _render_preview(self) -> None:
         plan = self._plans[self._current]
-        target = plan["target"]
         names = " · ".join(p["target"]["name"] for p in self._plans)
         self.dir_label.setText(Translations.tr("push.dir", targets=names))
 
@@ -691,19 +698,13 @@ class PushDevicesDialog(QDialog):
             self.tgt_bar.addWidget(chip)
         self.tgt_bar.addStretch()
 
-        counts = self._counts(plan)
-        self.chips.setText(Translations.tr(
-            "push.chip.summary", name=target["name"],
-            new=counts[ACTION_NEW], updated=counts[ACTION_UPDATE],
-            unchanged=counts[ACTION_UNCHANGED]))
-
         while self.pv_list.count():
             item = self.pv_list.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        plan["checks"] = []
+        self._pv_ui = {}
         for idx, row in enumerate(plan["rows"]):
-            self._add_pv_row(plan, row)
+            self._add_pv_row(plan, idx, row)
             if plan["rows"] and idx < len(plan["rows"]) - 1:
                 sep = QWidget()
                 sep.setObjectName("rowSeparator")
@@ -716,10 +717,7 @@ class PushDevicesDialog(QDialog):
             sep.setFixedHeight(1)
             self.pv_list.addWidget(sep)
 
-        self.pv_sum.setText(Translations.tr(
-            "push.sum.target", i=self._current + 1, n=len(self._plans),
-            name=target["name"], new=counts[ACTION_NEW],
-            updated=counts[ACTION_UPDATE]))
+        self._update_preview_totals()
         if len(self._plans) > 1:
             self.push_btn.setText(Translations.tr(
                 "push.button.push_all", n=len(self._plans)))
@@ -732,30 +730,70 @@ class PushDevicesDialog(QDialog):
 
     @staticmethod
     def _counts(plan: dict) -> dict[str, int]:
+        """Rows that would really be sent, plus the ticked-off "skipped" ones."""
         c = {ACTION_NEW: 0, ACTION_UPDATE: 0, ACTION_UNCHANGED: 0,
-             ACTION_INVALID: 0}
-        for row in plan["rows"]:
-            c[row.action] = c.get(row.action, 0) + 1
+             ACTION_INVALID: 0, "skipped": 0}
+        for row, selected in zip(plan["rows"], plan["selected"], strict=True):
+            if row.action == ACTION_INVALID:
+                c[ACTION_INVALID] += 1
+            elif selected:
+                c[row.action] = c.get(row.action, 0) + 1
+            else:
+                c["skipped"] += 1
         return c
 
-    def _add_pv_row(self, plan: dict, row: MergeRow) -> None:
+    def _update_preview_totals(self) -> None:
+        """Refresh chip + summary line after a device was ticked off."""
+        plan = self._plans[self._current]
+        target = plan["target"]
+        counts = self._counts(plan)
+
+        chips = Translations.tr(
+            "push.chip.summary", name=target["name"],
+            new=counts[ACTION_NEW], updated=counts[ACTION_UPDATE],
+            unchanged=counts[ACTION_UNCHANGED])
+        if counts["skipped"]:
+            chips += Translations.tr("push.chip.skipped",
+                                     n=counts["skipped"])
+        self.chips.setText(chips)
+
+        summary = Translations.tr(
+            "push.sum.target", i=self._current + 1, n=len(self._plans),
+            name=target["name"], new=counts[ACTION_NEW],
+            updated=counts[ACTION_UPDATE])
+        if counts["skipped"]:
+            summary += Translations.tr("push.sum.skipped",
+                                       skipped=counts["skipped"])
+        self.pv_sum.setText(summary)
+
+    @staticmethod
+    def _set_object_name(widget: QWidget, name: str) -> None:
+        """Point *widget* at the QSS rule of *name* (re-polish on change)."""
+        if widget.objectName() == name:
+            return
+        widget.setObjectName(name)
+        style = widget.style()
+        style.unpolish(widget)
+        style.polish(widget)
+
+    def _add_pv_row(self, plan: dict, idx: int, row: MergeRow) -> None:
         host = QWidget()
         host.setObjectName("mergeRow")
         hl = QHBoxLayout(host)
         hl.setContentsMargins(10, 8, 10, 8)
         hl.setSpacing(12)
 
-        cb = QCheckBox()
         invalid = row.action == ACTION_INVALID
-        locked = invalid or row.action == ACTION_UNCHANGED
-        cb.setChecked(not invalid)
-        cb.setEnabled(not locked)
+        cb = QCheckBox()
+        cb.setToolTip(Translations.tr("push.row.tip"))
+        cb.setChecked(bool(plan["selected"][idx]))
+        cb.setEnabled(not invalid)
         hl.addWidget(cb)
 
         info = QVBoxLayout()
         info.setSpacing(2)
         title = QLabel(row.display_name)
-        title.setObjectName("rowTitle" if not invalid else "rowTitleDisabled")
+        title.setObjectName("rowTitle")
         info.addWidget(title)
 
         mono_bits = []
@@ -791,12 +829,34 @@ class PushDevicesDialog(QDialog):
             info.addWidget(ch)
 
         hl.addLayout(info, 1)
-        tag = QLabel(Translations.tr(_TAG_KEY.get(row.action, "")))
-        tag.setObjectName(_TAG_OBJECT.get(row.action, "tagUnchanged"))
+        tag = QLabel("")
         hl.addWidget(tag, 0, Qt.AlignmentFlag.AlignTop)
 
         self.pv_list.addWidget(host)
-        plan["checks"].append((row, cb))
+        self._pv_ui[idx] = (cb, title, tag)
+        self._apply_row_state(plan, idx)
+        if not invalid:
+            cb.toggled.connect(
+                lambda on, i=idx: self._on_row_toggle(plan, i, on))
+
+    def _on_row_toggle(self, plan: dict, idx: int, on: bool) -> None:
+        """Device ticked off in the preview: it is simply not sent."""
+        plan["selected"][idx] = on
+        self._apply_row_state(plan, idx)
+        self._update_preview_totals()
+
+    def _apply_row_state(self, plan: dict, idx: int) -> None:
+        """Tag and title colouring follow the row's current selection."""
+        row = plan["rows"][idx]
+        _cb, title, tag = self._pv_ui[idx]
+        if row.action == ACTION_INVALID or plan["selected"][idx]:
+            key = row.action
+        else:
+            key = "skipped"
+        self._set_object_name(
+            title, "rowTitle" if key == row.action else "rowTitleDisabled")
+        tag.setText(Translations.tr(_TAG_KEY.get(key, "")))
+        self._set_object_name(tag, _TAG_OBJECT.get(key, "tagUnchanged"))
 
     def _add_keep_row(self, dev: dict) -> None:
         host = QWidget()
@@ -824,20 +884,26 @@ class PushDevicesDialog(QDialog):
 
     # ── step 2 → 3: push ───────────────────────────────────────────────
     def _start_push(self) -> None:
-        self.error_label2.setVisible(False)
-        entries_by_target: dict[str, list] = {}
+        self._show_error("", self.error_label2)
         options = {
             "include_batches": self.batches_cb.isChecked(),
             "include_platform_watch": self.platform_cb.isChecked(),
         }
+        entries_by_target: dict[str, list] = {}
         targets: list[dict] = []
         for plan in self._plans:
-            entries: list[dict] = []
-            for row, cb in plan["checks"]:
-                if cb.isChecked() and row.action != ACTION_INVALID:
-                    entries.append(dict(row.incoming))
-            name = plan["target"]["name"]
-            entries_by_target[name] = entries
+            entries = [dict(row.incoming)
+                       for row, selected in zip(plan["rows"],
+                                                plan["selected"],
+                                                strict=True)
+                       if selected and row.action != ACTION_INVALID]
+            if not entries:
+                self._show_error(
+                    Translations.tr("push.err.no_rows",
+                                    name=plan["target"]["name"]),
+                    self.error_label2)
+                return
+            entries_by_target[plan["target"]["name"]] = entries
             targets.append(plan["target"])
         self._run_worker("push", targets, entries_by_target, options)
 
@@ -908,9 +974,10 @@ class PushDevicesDialog(QDialog):
             return Translations.tr("push.err.too_many")
         return Translations.tr("load.err.generic", error=str(payload))
 
-    def _show_error(self, text: str) -> None:
+    def _show_error(self, text: str, label: QLabel | None = None) -> None:
+        target = label if label is not None else self.error_label
         if not text:
-            self.error_label.setVisible(False)
+            target.setVisible(False)
             return
-        self.error_label.setText(text)
-        self.error_label.setVisible(True)
+        target.setText(text)
+        target.setVisible(True)

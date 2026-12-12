@@ -301,9 +301,13 @@ das Passwort, die auch für Shutdown auf diesem PC verwendet werden).
    fragt das Programm beim Ankreuzen danach (*Ziel-Passwort*, einmalig – es wird nicht gespeichert);
    ohne Passwort bleibt das Ziel abgewählt.
 3. **Schritt 2 – Vorschau:** das Programm holt die Geräteliste jedes Ziels und zeigt, was passieren
-   würde. Oben wechseln Chips zwischen den Zielen (*neu* · *Update* · *unverändert*); jede Gerätezeile
-   hat ein Ankreuzfeld, mit dem Sie einzelne Geräte für dieses Ziel ausnehmen können. Graue Zeilen
-   mit **behält** sind Geräte, die **nur auf dem Ziel** existieren – sie bleiben, wie sie sind.
+   würde. Oben wechseln Chips zwischen den Zielen (*neu* · *Update* · *unverändert*); **jede**
+   Gerätezeile hat ein Ankreuzfeld, mit dem Sie einzelne Geräte für dieses Ziel ausnehmen können –
+   auch solche, die unverändert wären. Abgewählte Geräte tragen das Tag **übersprungen**, werden
+   nicht gesendet (das Ziel behält seinen eigenen Eintrag) und fehlen in den Zahlen oben sowie in
+   der Zeile unten, die zusätzlich *x übersprungen* ausweist. Sind für ein Ziel gar keine Geräte
+   mehr angehakt, weist das Programm darauf hin und sendet nichts. Graue Zeilen mit **behält** sind
+   Geräte, die **nur auf dem Ziel** existieren – sie bleiben, wie sie sind.
 4. Mit **Alle pushen (n)** (oder *Jetzt pushen* für ein einzelnes Ziel) wird gesendet.
 5. **Schritt 3 – Fertig:** pro Ziel steht, wie viele Geräte **neu**, **aktualisiert** und
    **unverändert** sind, darunter die Gesamtzahl der Änderungen und der Hinweis, dass Geräte,
