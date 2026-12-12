@@ -20,7 +20,7 @@
 ; ============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "2.7.2"
+  #define AppVersion "2.7.4"
 #endif
 
 ; UI test build: run iscc /DTestBuild=1 to get an unelevated copy under a

@@ -20,7 +20,7 @@ eigene Änderungen trägt. ``tests/test_version_sync.py`` stellt sicher, dass
 jede Linie mit ihren Build-Dateien übereinstimmt.
 """
 
-__version__ = "2.7.2"
+__version__ = "2.7.4"
 
 # Android/iOS WebView clients — 2.7.4: *Verwalten* toolbar in the desktop order
 # (add · load · import · export) and the picked-device ring drawn inside the row
