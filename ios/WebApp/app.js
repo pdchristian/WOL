@@ -653,7 +653,7 @@ const state = {
 const Native = (typeof window !== "undefined" && window.Native) ? window.Native : null;
 
 /* Versionsname kommt von nativ ("info"); Fallback für Browser-Vorschau. */
-let APP_VERSION = "2.7.3";
+let APP_VERSION = "2.7.4";
 
 /* Reine Laufzeit-Felder pro Gerät (nie persistiert). */
 function rtDefaults() {
@@ -1614,8 +1614,8 @@ function renderManage() {
     <div class="sectionHeading">${esc(t("manage.sec.devices"))}</div>
     <div class="toolbar" style="flex-wrap:wrap">
       <button class="btn primary small" data-act="add-device">${esc(t("manage.add"))}</button>
-      <button class="btn small" data-act="import">${esc(t("manage.import"))}</button>
       <button class="btn small" data-act="load-host">${esc(t("manage.load"))}</button>
+      <button class="btn small" data-act="import">${esc(t("manage.import"))}</button>
       <button class="btn small" data-act="export">${esc(t("manage.export"))}</button>
     </div>
     <div class="search">🔍<input placeholder="${esc(t("devices.search"))}" value="${esc(state.ui.manageSearch)}" data-act="manage-search"></div>
@@ -1706,8 +1706,7 @@ function renderLoadSheet() {
     <div class="search">🔍<input placeholder="${esc(t("load.pick.filter"))}" value="${esc(L.q)}" data-act="load-filter"></div>
     ${cands.length ? `<div class="panel">${cands.map((d, i) => `
       ${i ? '<div class="sep"></div>' : ""}
-      <div class="row64" data-act="load-pick" data-id="${d.id}"
-           style="${L.pickedId === d.id ? "outline:1.5px solid var(--accent);border-radius:10px" : ""}">
+      <div class="row64 pick${L.pickedId === d.id ? " on" : ""}" data-act="load-pick" data-id="${d.id}">
         <div class="rowInfo"><div class="rowTitle">${esc(d.name)}
           ${d.hasPassword ? "" : `<span class="badge known">${esc(t("load.pick.nopw"))}</span>`}</div>
           <span class="mono">${esc(d.ip)}${d.username ? " · " + esc(d.username) : ""}</span></div>

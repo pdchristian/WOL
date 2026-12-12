@@ -22,7 +22,7 @@ jede Linie mit ihren Build-Dateien übereinstimmt.
 
 __version__ = "2.7.2"
 
-# Android/iOS WebView clients — 2.7.2: the mobile line is kept synchronised
-# with the desktop again; the WebView clients shipped the model tile,
-# inference bolt and the shared password/API-key prompts.
-MOBILE_VERSION = "2.7.3"
+# Android/iOS WebView clients — 2.7.4: *Verwalten* toolbar in the desktop order
+# (add · load · import · export) and the picked-device ring drawn inside the row
+# so the panel cannot clip it; "Load from Host" itself arrived with 2.7.3.
+MOBILE_VERSION = "2.7.4"
