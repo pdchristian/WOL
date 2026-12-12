@@ -84,6 +84,11 @@ class StatusPill(QWidget):
         self._confidence = confidence or ""
         self._status = status
         self._inference = "none"
+        # Extra tooltip line the devices view derives from the stored
+        # reachability check (its age, or why it is currently ignored). Kept
+        # as a locale key + format args so retranslate() re-translates it.
+        self._inference_note_key = ""
+        self._inference_note_args: dict[str, str] = {}
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(9, 3, 11, 3)
@@ -145,6 +150,23 @@ class StatusPill(QWidget):
             self._inference = state
             self._refresh()
 
+    def set_inference_note(self, key: str, **format_kwargs) -> None:
+        """Append an explanation of the reachability check to the tooltip.
+
+        Locale *key* plus its ``.format()`` arguments ("" clears the note):
+        the age of the last check, or the fact that a stored verdict was
+        dropped because the live Host Service reply contradicts it. Both
+        explain a bolt that does not match what the target reports right now,
+        and the key (not the finished text) is kept so a language switch
+        retranslates it.
+        """
+        key = str(key or "")
+        args = {str(name): str(value) for name, value in format_kwargs.items()}
+        if key != self._inference_note_key or args != self._inference_note_args:
+            self._inference_note_key = key
+            self._inference_note_args = args
+            self._refresh()
+
     def retranslate(self) -> None:
         """Re-pick the translated label and tooltip (language switch)."""
         self._refresh()
@@ -195,4 +217,7 @@ class StatusPill(QWidget):
         bolt_tip = _BOLT_TIPS.get(self._inference)
         if bolt_tip:
             tooltip += f"\n{Translations.tr(bolt_tip)}"
+        if self._inference_note_key:
+            tooltip += "\n" + Translations.tr(self._inference_note_key,
+                                             **self._inference_note_args)
         self.setToolTip(tooltip)

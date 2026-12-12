@@ -580,6 +580,8 @@
   "modern.devices.infer.warn_key": "Inferencia: hay una clave de API configurada, pero el servicio de host de este equipo es demasiado antiguo y no la envía (se requiere el protocolo v10): actualice el servicio de host.",
   "modern.devices.infer.blocked": "Inferencia: el host declara su API activa, pero este PC no llega al puerto (cortafuegos del host, API vinculada solo a 127.0.0.1 o puerto erróneo) — revise «Accesibilidad de inferencia» en Gestionar — rayo tachado en rojo.",
   "modern.devices.infer.not_started": "Inferencia: el servicio host declara el proceso supervisado como no iniciado: el servicio no se ejecuta en el objetivo (rayo ámbar). Inícielo; no hay nada que desbloquear.",
+  "modern.devices.infer.check_age": "Última comprobación de accesibilidad de inferencia desde este PC: hace {age}.",
+  "modern.devices.infer.check_ignored": "La comprobación de accesibilidad de hace {age} no se aplica: el host declara ahora la API abierta — vuelva a medirla con «Comprobar ahora» en Gestionar.",
   "modern.devices.model_tip": "Modelos en este host: {models}",
   "modern.shutdown_confirm.title": "Confirmar apagado",
   "modern.shutdown_confirm.message": "¿Seguro que desea apagar este dispositivo?",

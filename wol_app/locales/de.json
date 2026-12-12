@@ -580,6 +580,8 @@
   "modern.devices.infer.warn_key": "Inferenz: API-Key hinterlegt, aber der Host Service auf diesem Gerät ist zu alt und sendet ihn nicht (Protokoll v10 erforderlich) – Host Service aktualisieren.",
   "modern.devices.infer.blocked": "Inferenz: Der Host meldet seine API hoch, aber dieser PC erreicht den Port nicht (Firewall des Zielrechners, API nur an 127.0.0.1 gebunden oder falscher Port) — Prüfung unter „Verwalten → Inferenz-Erreichbarkeit“ — rot durchgestrichener Blitz.",
   "modern.devices.infer.not_started": "Inferenz: Der Host Service meldet den überwachten Prozess als nicht gestartet — der Dienst läuft auf dem Ziel nicht (gelber Blitz). Starten statt freischalten.",
+  "modern.devices.infer.check_age": "Letzter Inferenz-Reichweiten-Check von diesem PC: vor {age}.",
+  "modern.devices.infer.check_ignored": "Der Reichweiten-Check von vor {age} wird nicht angewendet: Der Host meldet die API inzwischen offen — mit „Jetzt prüfen“ unter Verwalten neu messen.",
   "modern.devices.model_tip": "Modelle auf diesem Host: {models}",
   "modern.shutdown_confirm.title": "Herunterfahren bestätigen",
   "modern.shutdown_confirm.message": "Wollen Sie das Gerät wirklich herunterfahren?",

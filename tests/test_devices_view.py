@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 # Grid tests show() the view — keep those windows offscreen so no real
@@ -33,6 +34,8 @@ from wol_app.views.devices_view import (  # noqa: E402
     apply_reachability_verdict,
     derive_inference_state,
     derive_loaded_models,
+    format_check_age_s,
+    verdict_disproven_by_host,
 )
 from wol_app.widgets.status_pill import StatusPill  # noqa: E402
 
@@ -1093,6 +1096,19 @@ class TestInferenceReachabilityBolt:
                                   "api_up": True, "running": True,
                                   "requests_active": 0}}}
 
+    # Same host, but a second watched port (:8081) that still does not listen.
+    _HOST_ONE_UP_ONE_DOWN = {"protocol": 10, "processes": {
+        ":8080": {"api_port": 8080, "api_port_open": True, "api_up": True,
+                  "running": False, "requests_active": 0},
+        ":8081": {"api_port": 8081, "api_port_open": False,
+                  "running": False}}}
+
+    @staticmethod
+    def _backdate_check(config, device_id="d1", hours=8):
+        """Make a stored check *hours* old, so the tooltip age text is fixed."""
+        config.config["ui"]["inference_check"][device_id]["ts"] = (
+            time.time() - hours * 3600)
+
     def test_only_states_that_claim_an_answer_api_can_degrade(self):
         assert apply_blocked_verdict("active", True) == "blocked"
         assert apply_blocked_verdict("idle", True) == "blocked"
@@ -1137,20 +1153,97 @@ class TestInferenceReachabilityBolt:
 
     def test_a_service_reported_not_started_paints_the_amber_bolt(
             self, qapp, config_with_devices):
-        """The whole point of the split: switched off ≠ blocked."""
+        """The whole point of the split: switched off ≠ blocked.
+
+        Two watched ports: :8080 answers (host badge "idle"), :8081 still has
+        nothing listening — the stored verdict is about that port and stays in
+        force, so the amber bolt is justified rather than a stale memory.
+        """
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = [":8080", ":8081"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "not_started",
+                   "ports": {"8080": {"verdict": "ok"},
+                             "8081": {"verdict": "not_started",
+                                      "tcp": "refused"}}},
+            "8080,8081")
+        view._apply_inference_result("d1", self._HOST_ONE_UP_ONE_DOWN)
+        assert view._inference_states["d1"] == "not_started"
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltWarn"
+        assert Translations.tr("modern.devices.infer.not_started") in \
+            view._cards["d1"].pill.toolTip()
+
+    def test_a_not_started_verdict_the_host_contradicts_is_dropped(
+            self, qapp, config_with_devices):
+        """A one-off check must not outlive the service it measured.
+
+        The stored verdict says "nothing listens on :8080", every live poll now
+        says the opposite — the amber struck bolt would otherwise sit there for
+        the whole 24 h validity window and read as "inference broken".
+        """
         view = DevicesView(config_with_devices)
         device = config_with_devices.config["devices"][0]
         device["watch_processes"] = ["llama-server.exe:8080"]
         config_with_devices.set_inference_check(
             "d1", {"verdict": "not_started",
                    "ports": {"8080": {"verdict": "not_started",
-                                      "tcp": "refused"}}},
+                                      "tcp": "timeout"}}},
             "8080")
+        self._backdate_check(config_with_devices)
         view._apply_inference_result("d1", self._HOST_UP)
-        assert view._inference_states["d1"] == "not_started"
-        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltWarn"
-        assert Translations.tr("modern.devices.infer.not_started") in \
-            view._cards["d1"].pill.toolTip()
+        assert view._inference_states["d1"] == "idle"
+        assert view._cards["d1"].pill.bolt.objectName() == "pillBoltIdle"
+        assert Translations.tr("modern.devices.infer.check_ignored",
+                               age="8 h") in view._cards["d1"].pill.toolTip()
+
+    def test_a_reachability_verdict_the_host_cannot_refute_stays(self, qapp,
+                                                                config_with_devices):
+        """"This PC cannot reach the port" is no claim about the target."""
+        view = DevicesView(config_with_devices)
+        device = config_with_devices.config["devices"][0]
+        device["watch_processes"] = ["llama-server.exe:8080"]
+        config_with_devices.set_inference_check(
+            "d1", {"verdict": "blocked_net",
+                   "ports": {"8080": {"verdict": "blocked_net",
+                                      "tcp": "timeout"}}},
+            "8080")
+        self._backdate_check(config_with_devices)
+        view._apply_inference_result("d1", self._HOST_UP)
+        assert view._inference_states["d1"] == "blocked"
+        assert Translations.tr("modern.devices.infer.check_age",
+                               age="8 h") in view._cards["d1"].pill.toolTip()
+
+    def test_verdict_disproven_needs_every_claimed_port_open(self):
+        """One port coming back says nothing about the other one."""
+        both = {"verdict": "not_started",
+                "ports": {"8080": {"verdict": "not_started"},
+                          "8081": {"verdict": "not_started"}}}
+        # :8081 is not reported at all → nothing proven, verdict stays.
+        assert not verdict_disproven_by_host(both, self._HOST_UP)
+        # :8081 is still reported closed → the verdict stands.
+        assert not verdict_disproven_by_host(both, self._HOST_ONE_UP_ONE_DOWN)
+        # Every port that produced the verdict is now open → disproven.
+        assert verdict_disproven_by_host(both, {"protocol": 10, "processes": {
+            ":8080": {"api_port": 8080, "api_port_open": True},
+            ":8081": {"api_port": 8081, "api_port_open": True,
+                      "api_up": True}}})
+        # Naming one port only: that one port decides.
+        only = {"verdict": "not_started",
+                "ports": {"8080": {"verdict": "not_started"}}}
+        assert verdict_disproven_by_host(only, self._HOST_UP)
+        # Verdicts about this PC's path are no claim about the target.
+        blocked = {"verdict": "blocked_net",
+                   "ports": {"8080": {"verdict": "blocked_net"}}}
+        assert not verdict_disproven_by_host(blocked, self._HOST_UP)
+        assert not verdict_disproven_by_host({}, self._HOST_UP)
+
+    def test_check_age_text(self):
+        assert format_check_age_s(45) == "45 s"
+        assert format_check_age_s(12 * 60) == "12 min"
+        assert format_check_age_s(8 * 3600) == "8 h"
+        assert format_check_age_s(3 * 86_400) == "3 d"
+        assert format_check_age_s(None) == "0 s"
 
     def test_an_undecidable_cause_leaves_the_host_side_bolt_alone(
             self, qapp, config_with_devices):

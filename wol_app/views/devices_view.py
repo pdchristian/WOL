@@ -52,7 +52,7 @@ from wol_app.app_core import (
     release_finished_thread,
     retire_thread,
 )
-from wol_app.inference_probe import watch_signature
+from wol_app.inference_probe import watch_signature, worst_verdict
 from wol_app.metrics_worker import InferenceSweepWorker
 from wol_app.network_scanner import get_local_ips, is_local_address
 from wol_app.remote_desktop import resolve_remote_protocol, start_remote_desktop
@@ -195,6 +195,88 @@ def apply_reachability_verdict(state: "str | None",
 def apply_blocked_verdict(state: "str | None", blocked: bool) -> "str | None":
     """Legacy bool form of :func:`apply_reachability_verdict` (red only)."""
     return apply_reachability_verdict(state, "blocked_net" if blocked else "")
+
+
+#: Stored verdicts that make a claim about the **target's** port, which the
+#: Host Service measures live on every poll. ``not_started`` says "nothing
+#: listens over there", so a later live reply with that port open disproves
+#: it — keeping it for the whole 24 h validity window painted an amber struck
+#: bolt long after the inference server had been started, which is exactly
+#: what users read as "inference is broken". Verdicts about *this* machine's
+#: path (``blocked_net``/``unresolved``) are no such claim: the target's
+#: loopback probe can never refute them, so they stay in force.
+VERDICTS_HOST_DISPROVEN = ("not_started",)
+
+
+def host_port_facts(response: "dict | None") -> dict:
+    """Live facts of a metrics reply per API port ({"<port>": entry})."""
+    facts: dict = {}
+    processes = (response or {}).get("processes") if isinstance(response, dict) else None
+    if not isinstance(processes, dict):
+        return facts
+    for entry in processes.values():
+        if not isinstance(entry, dict):
+            continue
+        port = entry.get("api_port")
+        if isinstance(port, int):
+            facts[str(port)] = entry
+    return facts
+
+
+def _host_reports_api_up(info: "dict | None") -> bool:
+    """True when the live facts say an inference API listens on that port."""
+    if not isinstance(info, dict):
+        return False
+    if info.get("api_port_open") or info.get("api_up") or info.get("running"):
+        return True
+    # v9+ sends an activity count only when /metrics answered — proof the API
+    # answers, even if the entry happens not to flag its port open.
+    return isinstance(info.get("requests_active"), int)
+
+
+def verdict_disproven_by_host(check: "dict | None",
+                              response: "dict | None") -> bool:
+    """True when the live Host Service reply refutes a stored check verdict.
+
+    Only :data:`VERDICTS_HOST_DISPROVEN` can be refuted that way. The verdict
+    is dropped only once **every** port that produced it is reported open: with
+    two watched ports, the one that came back says nothing about the other. A
+    port the reply does not name at all counts as "not disproven" — nothing was
+    proven, so the stored verdict keeps its effect.
+    """
+    if not isinstance(check, dict):
+        return False
+    verdict = str(check.get("verdict") or "")
+    if not verdict:
+        verdict = worst_verdict([str(port.get("verdict") or "")
+                                 for port in (check.get("ports") or {}).values()
+                                 if isinstance(port, dict)])
+    if verdict not in VERDICTS_HOST_DISPROVEN:
+        return False
+    ports = check.get("ports")
+    if not isinstance(ports, dict):
+        return False
+    claimed = [port for port, info in ports.items()
+               if isinstance(info, dict)
+               and str(info.get("verdict") or "") == verdict]
+    if not claimed:
+        return False
+    live = host_port_facts(response)
+    return all(_host_reports_api_up(live.get(port)) for port in claimed)
+
+
+def format_check_age_s(age_s: "float | None") -> str:
+    """Age of a stored check as short, language-neutral text ("8 h")."""
+    seconds = max(0, int(age_s or 0))
+    if seconds < 90:
+        return f"{seconds} s"
+    minutes = seconds // 60
+    if minutes < 90:
+        return f"{minutes} min"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours} h"
+    return f"{hours // 24} d"
 
 
 # The mono block of a card/row names the model the host has loaded *right now*
@@ -576,6 +658,10 @@ class DeviceListRow(QWidget):
         """Show/hide the inference bolt inside the pill (v9 requests_active)."""
         self.pill.set_inference(state)
 
+    def set_inference_note(self, key: str, **format_kwargs) -> None:
+        """Explain the stored reachability check in the pill's tooltip."""
+        self.pill.set_inference_note(key, **format_kwargs)
+
     @staticmethod
     def _repolish(widget: QWidget) -> None:
         """Re-apply the stylesheet rule for a changed objectName."""
@@ -762,6 +848,10 @@ class DeviceCard(QWidget):
     def set_inference(self, state: str) -> None:
         """Show/hide the inference bolt inside the pill (v9 requests_active)."""
         self.pill.set_inference(state)
+
+    def set_inference_note(self, key: str, **format_kwargs) -> None:
+        """Explain the stored reachability check in the pill's tooltip."""
+        self.pill.set_inference_note(key, **format_kwargs)
 
     @staticmethod
     def _repolish(widget: QWidget) -> None:
@@ -1607,9 +1697,13 @@ class DevicesView(QWidget):
             response, ConfigManager.get_device_api_key(device))
         # Second, independent verdict: can THIS machine use that same port, and
         # if not, is the service even started over there? See
-        # apply_reachability_verdict.
-        state = apply_reachability_verdict(
-            state, self._reachability_verdict(device_id, device))
+        # apply_reachability_verdict and verdict_disproven_by_host.
+        verdict, (note_key, note_args) = self._reachability_state(
+            device_id, device, response)
+        state = apply_reachability_verdict(state, verdict)
+        for widget in (self._cards.get(device_id), self._rows.get(device_id)):
+            if widget is not None:
+                widget.set_inference_note(note_key, **note_args)
         if state is None:
             return  # no verdict (pre-v9 host / unreachable) — keep last state
         if self._inference_states.get(device_id) != state:
@@ -1622,17 +1716,41 @@ class DevicesView(QWidget):
         if row is not None:
             row.set_inference(state)
 
-    def _reachability_verdict(self, device_id: str, device: dict) -> str:
+    def _reachability_verdict(self, device_id: str, device: dict,
+                              response=None) -> str:
         """Verdict of the last client-side reachability check of this device.
+
+        Convenience wrapper around :meth:`_reachability_state` for callers that
+        do not need the tooltip note.
+        """
+        return self._reachability_state(device_id, device, response)[0]
+
+    def _reachability_state(self, device_id: str, device: dict,
+                            response=None) -> "tuple[str, tuple[str, dict]]":
+        """(verdict to apply, (locale key, args) for the tooltip note).
 
         Read from the store the Verwalten screen writes
         (:meth:`wol_app.config.ConfigManager.reachability_verdict`). The
         current watch ports are part of the key, so a verdict measured before
         a port edit is stale and the Host Service answer decides alone again.
+
+        The live metrics reply (*response*) decides with it: a stored "service
+        not started" verdict that the target now contradicts is dropped, and
+        the tooltip says so instead of silently keeping a bolt that no longer
+        matches the machine (:func:`verdict_disproven_by_host`). Either way the
+        note names the age of the check, so a verdict that was NOT re-measured
+        today is recognisable as one.
         """
         sig = watch_signature(
             ConfigManager.get_device_watch_processes(device))
-        return self.config.reachability_verdict(device_id, sig)
+        verdict = self.config.reachability_verdict(device_id, sig)
+        if not verdict:
+            return "", ("", {})
+        age = format_check_age_s(self.config.inference_check_age_s(device_id))
+        if response is not None and verdict_disproven_by_host(
+                self.config.get_inference_check(device_id), response):
+            return "", ("modern.devices.infer.check_ignored", {"age": age})
+        return verdict, ("modern.devices.infer.check_age", {"age": age})
 
     def _apply_models(self, device_id: str,
                       entries: list[tuple[str, str]]) -> None:

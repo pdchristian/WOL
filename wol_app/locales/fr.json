@@ -580,6 +580,8 @@
   "modern.devices.infer.warn_key": "Inférence : une clé d'API est définie, mais le service hôte de cet appareil est trop ancien pour l'envoyer (protocole v10 requis) – mettez à jour le service hôte.",
   "modern.devices.infer.blocked": "Inférence : l’hôte déclare son API opérationnelle, mais ce PC ne peut pas atteindre le port (pare-feu de l’hôte, API liée uniquement à 127.0.0.1 ou port erroné) — vérifiez « Accessibilité de l’inférence » dans Gérer — éclair barré de rouge.",
   "modern.devices.infer.not_started": "Inférence : le service hôte déclare le processus surveillé comme non démarré — le service ne tourne pas sur la cible (éclair ambre). Démarrez-le, rien n'est à débloquer.",
+  "modern.devices.infer.check_age": "Dernier contrôle d’accessibilité de l’inférence depuis ce PC : il y a {age}.",
+  "modern.devices.infer.check_ignored": "Le contrôle d’accessibilité d’il y a {age} n’est pas appliqué : l’hôte déclare désormais son API ouverte — relancez « Vérifier maintenant » dans Gérer.",
   "modern.devices.model_tip": "Modèles sur cet hôte : {models}",
   "modern.shutdown_confirm.title": "Confirmer l'arrêt",
   "modern.shutdown_confirm.message": "Voulez-vous vraiment arrêter cet appareil ?",

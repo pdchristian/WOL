@@ -580,6 +580,8 @@
   "modern.devices.infer.warn_key": "Inference: an API key is configured, but the host service on this device is too old to send it (protocol v10 required) – update the host service.",
   "modern.devices.infer.blocked": "Inference: the host reports its API up, but this PC cannot reach the port (host firewall, an API bound to 127.0.0.1 only, or a wrong port) — check “Inference reachability” under Manage — red struck-through bolt.",
   "modern.devices.infer.not_started": "Inference: the host service reports the watched process as not started — the service is not running on the target (amber bolt). Start it, there is nothing to unblock.",
+  "modern.devices.infer.check_age": "Last inference reachability check from this PC: {age} ago.",
+  "modern.devices.infer.check_ignored": "The reachability check from {age} ago is not applied: the host now reports the API open — re-measure it with “Check now” under Manage.",
   "modern.devices.model_tip": "Models on this host: {models}",
   "modern.shutdown_confirm.title": "Confirm Shutdown",
   "modern.shutdown_confirm.message": "Do you really want to shut down the device?",
