@@ -366,7 +366,7 @@ class TestTrayInferenceDot:
 
     def test_not_started_state_is_explained_in_the_tooltip(
             self, window_with_local_device):
-        """The amber ring also means "service not started" — the tooltip has
+        """The amber dot also means "service not started" — the tooltip has
         to say which, otherwise it reads as the unmeasurable-activity case."""
         window, dev_id = window_with_local_device
         window._hide_to_tray()
@@ -408,7 +408,7 @@ class TestTrayInferenceDot:
 
 
 class TestTrayInferenceOverlayDrawing:
-    """tray_icon_with_inference: filled dot vs. hollow ring at 64 px."""
+    """tray_icon_with_inference: one filled dot per state, colour-coded."""
 
     @staticmethod
     def _base():
@@ -422,6 +422,20 @@ class TestTrayInferenceOverlayDrawing:
     @staticmethod
     def _rgb(color):
         return (color.red(), color.green(), color.blue())
+
+    @staticmethod
+    def _dot_box(img):
+        """Bounding box of the dot colour (None if no dot was drawn)."""
+        xs, ys = [], []
+        for y in range(img.height()):
+            for x in range(img.width()):
+                c = img.pixelColor(x, y)
+                if c.red() > 0xC0 and 0x40 <= c.green() <= 0xB0 and c.blue() < 0x70:
+                    xs.append(x)
+                    ys.append(y)
+        if not xs:
+            return None
+        return (min(xs), min(ys), max(xs), max(ys))
 
     def test_none_state_leaves_base_untouched(self):
         from wol_app.modern_theme import tray_icon_with_inference
@@ -441,15 +455,13 @@ class TestTrayInferenceOverlayDrawing:
         out = tray_icon_with_inference(self._base(), "idle").toImage()
         assert self._rgb(out.pixelColor(51, 51)) == (0x9A, 0xA0, 0xAB)
 
-    def test_warn_is_a_hollow_amber_ring(self):
-        """Centre stays knockout (no filled dot) — the ring carries warn."""
+    def test_warn_is_a_filled_amber_dot(self):
+        """No hollow ring any more — it collapses to a blob at tray size."""
         from wol_app.modern_theme import tray_icon_with_inference
 
         out = tray_icon_with_inference(self._base(), "warn").toImage()
-        assert self._rgb(out.pixelColor(51, 51)) == (0x12, 0x14, 0x1A)
-        ring = out.pixelColor(60, 51)
-        assert (ring.red(), ring.green()) == (0xF5, 0x9E)
-        assert ring.blue() <= 0x30
+        assert self._rgb(out.pixelColor(51, 51)) == (0xF5, 0x9E, 0x0B)
+        assert self._rgb(out.pixelColor(45, 45)) == (0xF5, 0x9E, 0x0B)
 
     def test_blocked_is_a_filled_red_dot(self):
         from wol_app.modern_theme import tray_icon_with_inference
@@ -457,15 +469,49 @@ class TestTrayInferenceOverlayDrawing:
         out = tray_icon_with_inference(self._base(), "blocked").toImage()
         assert self._rgb(out.pixelColor(51, 51)) == (0xE0, 0x48, 0x5A)
 
-    def test_not_started_is_a_hollow_amber_ring(self):
-        """Same ring as warn — only the tooltip tells the two apart."""
+    def test_not_started_is_a_filled_amber_dot(self):
+        """Same dot as warn — only the tooltip tells the two apart."""
         from wol_app.modern_theme import tray_icon_with_inference
 
         out = tray_icon_with_inference(self._base(), "not_started").toImage()
-        assert self._rgb(out.pixelColor(51, 51)) == (0x12, 0x14, 0x1A)
-        ring = out.pixelColor(60, 51)
-        assert (ring.red(), ring.green()) == (0xF5, 0x9E)
-        assert ring.blue() <= 0x30
+        assert self._rgb(out.pixelColor(51, 51)) == (0xF5, 0x9E, 0x0B)
+        assert self._rgb(out.pixelColor(45, 45)) == (0xF5, 0x9E, 0x0B)
+
+    def test_dot_stays_inside_the_icon(self):
+        """A centre at a fixed 0.8 of the side lets the knockout ring hang
+        over the edge, which reads as a dot cut off at the corner."""
+        from wol_app.modern_theme import tray_icon_with_inference
+
+        img = tray_icon_with_inference(self._base(), "active").toImage()
+        x0, y0, x1, y1 = self._dot_box(img)
+        assert x1 <= 63 and y1 <= 63
+        assert x1 - x0 > 20 and y1 - y0 > 20  # a real dot, not a sliver
+
+    def test_hidpi_base_places_the_dot_inside_the_icon(self):
+        """A 150 % pixmap (96 physical px, DPR 1.5) must draw the dot at the
+        same relative corner as the 64 px one — QPainter uses logical px.
+
+        The old geometry came from ``pix.width()`` (96) and put the centre at
+        logical (76, 76) — outside the canvas — so on a 150 % display only a
+        clipped sliver of about one pixel survived.
+        """
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QPixmap
+
+        from wol_app.modern_theme import tray_icon_with_inference
+
+        pix = QPixmap(96, 96)
+        pix.fill(Qt.GlobalColor.transparent)
+        pix.setDevicePixelRatio(1.5)
+        out = tray_icon_with_inference(pix, "active")
+        assert out.devicePixelRatio() == 1.5
+        img = out.toImage()
+        assert (img.width(), img.height()) == (96, 96)
+        # logical dot centre (48, 48) == physical (72, 72)
+        assert self._rgb(img.pixelColor(72, 72)) == (0xF9, 0x73, 0x16)
+        x0, y0, x1, y1 = self._dot_box(img)
+        assert x1 <= 95 and y1 <= 95
+        assert 30 < x1 - x0 < 44  # 1.5x the 64 px dot, not a clipped sliver
 
 
 class TestSettingsViewCloseToTray:

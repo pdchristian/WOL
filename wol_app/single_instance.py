@@ -23,6 +23,14 @@ failed ``tryLock`` means the holder is alive and starting a second instance
 anyway would break the single-instance default. (Only pathological PID
 reuse could fake a live holder; delete ``instance-<key>.lock`` to recover.)
 
+Windows adds one wrinkle: integrity levels. When the running instance is
+elevated (e.g. it was started by an installer running from an elevated
+shell) and the desktop shortcut launches a normal one, the second process
+may not WRITE the primary's pipe — ``QLocalSocket`` opens read/write and
+fails with access denied. :func:`_raise_read_only` covers that by opening
+the pipe read-only (allowed) and letting the *connection itself* carry the
+request; the primary answers on the same connection.
+
 The lock identity is derived from the config file path, so parallel setups
 using separate config files never block each other, and tests using
 ``tmp_path`` are isolated for free (override ``lock_path``/``server_name``
@@ -33,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -57,6 +66,8 @@ _CONNECT_TIMEOUT_MS = 300
 _READY_READ_MS = 250
 _WRITE_TIMEOUT_MS = 1000
 _REPLY_TIMEOUT_MS = 900
+#: Wait for the answer on a read-only (integrity-level fallback) connection.
+_READ_REPLY_TIMEOUT_MS = 1500
 
 
 def instance_key(config_path: str | Path) -> str:
@@ -127,7 +138,16 @@ class SingleInstanceGuard:
         return True
 
     def _on_new_connection(self) -> None:
-        """Handle one incoming secondary-instance connection (raise request)."""
+        """Handle one incoming secondary-instance connection (raise request).
+
+        A connection that sends nothing is treated as a raise request as
+        well: that is a client that is NOT ALLOWED TO WRITE to this pipe,
+        i.e. a launch from a lower Windows integrity level than the running
+        instance (an app started by an elevated installer plus the plain
+        desktop shortcut). Opening the pipe is the only thing such a client
+        can do, and raising our own window discloses nothing — answering it
+        is what keeps the shortcut working.
+        """
         if self._server is None:
             return
         conn = self._server.nextPendingConnection()
@@ -136,7 +156,8 @@ class SingleInstanceGuard:
         try:
             conn.waitForReadyRead(_READY_READ_MS)
             data = bytes(conn.readAll())
-            if RAISE_COMMAND in data and self._raise_handler is not None:
+            asks_to_raise = RAISE_COMMAND in data or not data.strip()
+            if asks_to_raise and self._raise_handler is not None:
                 hwnd = self._raise_handler()
                 self._answer_raise(conn, hwnd)
         except Exception:  # never let a raise request crash the app
@@ -178,8 +199,51 @@ class _NoopGuard:
         return None
 
 
+def _hwnd_from_reply(payload: bytes | str) -> int | None:
+    """Window handle carried by a ``RAISED <hex-hwnd>`` answer (None if none)."""
+    if isinstance(payload, (bytes, bytearray)):
+        payload = bytes(payload).decode("ascii", errors="replace")
+    parts = payload.strip().split()
+    if len(parts) < 2 or parts[0] != RAISED_REPLY.decode("ascii"):
+        return None
+    try:
+        return int(parts[1], 16)
+    except ValueError:
+        return None
+
+
+def _raise_read_only(server_name: str) -> bool:
+    """Ask the primary to raise its window when writing to its pipe is denied.
+
+    Windows integrity levels are the reason the desktop shortcut can stop
+    working: a launch WITHOUT admin rights may not WRITE the named pipe of an
+    instance that runs WITH them, and :class:`QLocalSocket` always opens
+    read/write, so it fails with access denied. Opening the pipe read-only is
+    permitted though, and that open is already the request (see
+    :meth:`SingleInstanceGuard._on_new_connection`); the answer comes back on
+    the same connection, and the final foreground call is a window operation
+    that integrity levels do not restrict.
+    """
+    if os.name != "nt":
+        return False
+    from wol_app.utils import (
+        read_local_server_reply,
+        set_foreign_window_foreground,
+    )
+
+    reply = read_local_server_reply(rf"\\.\pipe\{server_name}",
+                                    _READ_REPLY_TIMEOUT_MS)
+    if not reply:
+        return False
+    hwnd = _hwnd_from_reply(reply)
+    if not hwnd:
+        return True  # answered without a handle — the primary raised itself
+    return bool(set_foreign_window_foreground(hwnd))
+
+
 def _notify_running_instance(server_name: str) -> bool:
     """Send RAISE to a running primary. True if a primary accepted it."""
+    last_error = None
     for _ in range(_CONNECT_ATTEMPTS):
         sock = QLocalSocket()
         sock.connectToServer(server_name)
@@ -192,10 +256,16 @@ def _notify_running_instance(server_name: str) -> bool:
                 sock.disconnectFromServer()
                 sock.deleteLater()
             return True
-        error = sock.error()
+        last_error = sock.error()
         sock.deleteLater()
-        if error == QLocalSocket.LocalSocketError.ServerNotFoundError:
-            return False  # no server to notify — nothing more to try
+        if last_error == QLocalSocket.LocalSocketError.ServerNotFoundError:
+            break  # no server to notify — nothing more to try
+    if _raise_read_only(server_name):
+        return True
+    # Not just "it did not answer": the reason tells the user whether the
+    # running instance is elevated (access denied) or simply not listening.
+    _logger.info("Raise request did not reach the running instance (%s).",
+                 last_error)
     return False
 
 
@@ -212,15 +282,8 @@ def _apply_raise_reply(sock: QLocalSocket) -> None:
     """
     if not sock.waitForReadyRead(_REPLY_TIMEOUT_MS):
         return
-    data = bytes(sock.readAll()).strip()
-    if not data.startswith(RAISED_REPLY):
-        return
-    parts = data.split()
-    if len(parts) < 2:
-        return
-    try:
-        hwnd = int(parts[1], 16)
-    except ValueError:
+    hwnd = _hwnd_from_reply(bytes(sock.readAll()))
+    if not hwnd:
         return
     from wol_app.utils import set_foreign_window_foreground
 

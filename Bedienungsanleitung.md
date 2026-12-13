@@ -109,14 +109,19 @@ Standardmäßig beendet das Schließen des Fensters (✕) die App. Mit der Optio
 überwacht (siehe [Inferenz-Anzeige](#inferenz-anzeige-blitz-in-der-statusanzeige)),
 trägt das Tray-Symbol unten rechts einen **Punkt**: **orange** = auf diesem
 Gerät läuft gerade ein Inferenz-Job, **grau** = der überwachte Server ist
-bereit, aber idle, ein **bernsteinfarbener Ring** = Port erreichbar, Aktivität
-nicht messbar. Kein Punkt = nichts zu melden. Das ist die Antwort auf die Frage
+bereit, aber idle, **bernsteinfarben** = Port erreichbar, Aktivität nicht
+messbar (oder der überwachte Dienst läuft nicht), **rot** = der Host meldet
+seine API, aber dieser PC erreicht den Port nicht. Kein Punkt = nichts zu
+melden. Das ist die Antwort auf die Frage
 *„Läuft meine Inferenz gerade?“*, ohne das Fenster holen zu müssen. Gemeint ist
 immer das **eigene Gerät** – also das Gerät, dessen IP zu diesem Rechner gehört
 und das auf den Karten mit *(ich)* markiert ist; das geöffnete Dashboard ändert
 nichts daran. Ist Ihr eigenes Gerät nicht als Inferenz-Gerät überwacht, zeigt
 das Symbol keinen Punkt. Andere Geräte werden nicht zusammengefasst.
-Der graue Punkt entspricht dabei dem grauen Blitz der Geräte-Kachel: Server
+Anders als auf der Geräte-Kachel steht im Tray für alle Zustände derselbe
+gefüllte Punkt – nur die Farbe unterscheidet sich, denn ein Blitz oder Ring
+wäre in der Größe des Taskleisten-Symbols nicht mehr zu erkennen. Der graue
+Punkt entspricht dabei dem grauen Blitz der Geräte-Kachel: Server
 bereit, aber idle. Abgefragt wird
 nur dieses eine Gerät, und nur solange das Fenster versteckt ist (Intervall wie
 im Geräte-Intervall-Dropdown); der Tooltip des Symbols nennt Gerät und Zustand.

@@ -278,6 +278,142 @@ class TestSecondaryAlwaysExits:
         assert ensure_primary_instance(qapp, config) is None
 
 
+class _FakeServer:
+    """QLocalServer stand-in handing out one scripted connection."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def nextPendingConnection(self):  # noqa: N802 (Qt naming)
+        conn, self._conn = self._conn, None
+        return conn
+
+    def close(self) -> None:
+        self._conn = None
+
+    def deleteLater(self) -> None:  # noqa: N802 (Qt naming)
+        return None
+
+
+class TestCrossIntegrityRaise:
+    """Elevated primary + normally launched second instance (Windows).
+
+    MIC blocks the second process from writing the primary's pipe, so the
+    handoff must survive a connection that can only be opened read-only.
+    """
+
+    def test_connection_without_data_is_also_a_raise_request(self):
+        """A client that may not WRITE sends nothing — the connection itself
+        is the request (integrity-level fallback path)."""
+        conn = _FakeConn()
+        conn.waitForReadyRead = lambda _ms: False
+        conn.readAll = lambda: b""
+        conn.disconnectFromServer = lambda: None
+        conn.deleteLater = lambda: None
+
+        guard = SingleInstanceGuard("WolTest-guard")
+        guard._server = _FakeServer(conn)
+        calls: list[int] = []
+        guard.set_raise_handler(lambda: calls.append(1) or 0x1234)
+        guard._on_new_connection()
+        assert calls == [1]
+        assert conn.written == b"RAISED 1234"
+        guard.release()
+
+    def test_connection_with_unrelated_data_stays_ignored(self):
+        conn = _FakeConn()
+        conn.waitForReadyRead = lambda _ms: True
+        conn.readAll = lambda: b"NOTHING-RELEVANT"
+        conn.disconnectFromServer = lambda: None
+        conn.deleteLater = lambda: None
+
+        guard = SingleInstanceGuard("WolTest-guard")
+        guard._server = _FakeServer(conn)
+        calls: list[int] = []
+        guard.set_raise_handler(lambda: calls.append(1))
+        guard._on_new_connection()
+        assert calls == []
+        assert conn.written == b""
+        guard.release()
+
+    def test_hwnd_parsing_of_the_answer(self):
+        assert single_instance._hwnd_from_reply(b"RAISED abcdef") == 0xABCDEF
+        assert single_instance._hwnd_from_reply("RAISED 10") == 16
+        assert single_instance._hwnd_from_reply(b"RAISED") is None
+        assert single_instance._hwnd_from_reply(b"RAISED zz") is None
+        assert single_instance._hwnd_from_reply(b"GARBAGE 12") is None
+
+    def test_read_only_fallback_uses_the_foreground_helper(self, monkeypatch):
+        import wol_app.utils as utils
+
+        seen = []
+        monkeypatch.setattr(utils, "read_local_server_reply",
+                            lambda name, timeout: seen.append(name)
+                            or "RAISED abcdef")
+        monkeypatch.setattr(utils, "set_foreign_window_foreground",
+                            lambda hwnd: hwnd == 0xABCDEF)
+        assert single_instance._raise_read_only("WakeOnLAN-x") is True
+        assert seen == [r"\\.\pipe\WakeOnLAN-x"]
+
+    def test_read_only_fallback_without_answer_is_false(self, monkeypatch):
+        import wol_app.utils as utils
+
+        monkeypatch.setattr(utils, "read_local_server_reply",
+                            lambda name, timeout: "")
+        assert single_instance._raise_read_only("WakeOnLAN-x") is False
+
+    def test_notify_falls_back_when_the_socket_is_unreachable(
+            self, monkeypatch):
+        """Access denied / no writable server → read-only connection instead."""
+        called = []
+        monkeypatch.setattr(single_instance, "_raise_read_only",
+                            lambda name: called.append(name) or True)
+        assert single_instance._notify_running_instance(
+            f"WakeOnLAN-no-such-server-{os.getpid()}") is True
+        assert called == [f"WakeOnLAN-no-such-server-{os.getpid()}"]
+
+    def test_read_only_connection_reaches_a_listening_server(self, qapp):
+        """Real QLocalServer: a read-only pipe open still triggers the raise."""
+        import threading
+        import time
+
+        from PyQt6.QtNetwork import QLocalServer
+
+        from wol_app.utils import read_local_server_reply
+
+        name = f"WolTest-{os.getpid()}-{time.time_ns()}"
+        server = QLocalServer()
+        if not server.listen(name):
+            pytest.skip(f"cannot listen on local server {name}")
+        answered = []
+
+        def _on_connection():
+            conn = server.nextPendingConnection()
+            if conn is None:
+                return
+            answered.append(bytes(conn.readAll()))
+            conn.write(b"RAISED abcdef")
+            conn.waitForBytesWritten(500)
+            conn.disconnectFromServer()
+            conn.deleteLater()
+
+        server.newConnection.connect(_on_connection)
+        out: dict = {}
+        worker = threading.Thread(
+            target=lambda: out.update(
+                reply=read_local_server_reply(rf"\\.\pipe\{name}", 3000)))
+        worker.start()
+        deadline = time.monotonic() + 4.0
+        while worker.is_alive() and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.01)
+        worker.join(1)
+        server.close()
+        QLocalServer.removeServer(name)
+        assert out.get("reply") == "RAISED abcdef"
+        assert answered  # the connection arrived without any write access
+
+
 class TestConfigDefaultWrittenToDisk:
     """First run after install/upgrade: the key is persisted explicitly."""
 

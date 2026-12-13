@@ -14,7 +14,7 @@ import os
 import tempfile
 
 from PyQt6.QtCore import QPointF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
 
 from wol_app.utils import get_resource_path
@@ -88,43 +88,58 @@ def tray_icon_with_inference(base: QPixmap, state: str) -> QPixmap:
     """App icon with the inference dot overlay for the notification area.
 
     Mirrors the status-pill badge semantics (host protocol v9) but for the
-    ONE device the tray follows (the last dashboard device): filled orange
-    dot = a job runs right now, filled grey dot = the watched server is up
-    but idle, hollow amber ring = activity unmeasurable (form carries the
-    difference, not colour — a struck dot would vanish at 16 px), filled red
-    dot = the host says the API is up but this machine cannot reach it. Any
-    other state (incl. "none"/"hidden") returns the base icon unchanged.
+    ONE device the tray follows (the local machine). Every state is a FILLED
+    dot and only the colour differs — orange = a job runs right now, grey =
+    the watched server is up but idle, amber = activity not measurable /
+    service not running, red = the host reports its API up but this PC
+    cannot reach the port. Any other state (incl. "none"/"hidden") returns
+    the base icon unchanged.
 
-    The dot sits at the bottom-right corner with a dark knockout ring so
-    it stays readable on light and dark taskbars alike.
+    A filled dot for all states (2.7.4) instead of the older hollow amber
+    ring: at notification-area size (24 px logical, 36 px at 150 % scaling)
+    a ring collapses into an unrecognisable blob, so the shape carried no
+    information anyway. Colour plus the tooltip line is what distinguishes
+    the states here.
+
+    The dot sits at the bottom-right with a dark knockout ring so it stays
+    readable on light and dark taskbars alike.
+
+    Two sizing traps, both learned from Fractal (2560x1600 at 150 %):
+
+    * Sizing is DEVICE-INDEPENDENT. On a scaled display
+      ``QIcon.pixmap(64, 64)`` is 96 physical px wide with
+      ``devicePixelRatio() == 1.5`` while ``QPainter`` addresses logical px;
+      geometry derived from ``pix.width()`` put the centre outside the 64 px
+      canvas and left only a clipped sliver (dot invisible ≠100 % scaling).
+    * The overlay must FIT the canvas. Placing the centre at a fixed 0.8 of
+      the side leaves the knockout ring hanging over the edge, and the dot
+      then reads as a wedge cut off at the corner. The centre is derived
+      from the ring's outer radius, so it is always tangent to the edge.
     """
     pix = QPixmap(base)
     color = _INFER_TRAY_COLORS.get(state)
     if pix.isNull() or color is None:
         return pix
 
+    dpr = pix.devicePixelRatio() or 1.0
+    w = pix.width() / dpr
+    h = pix.height() / dpr
+    s = min(w, h)
+    r = 0.19 * s
+    ring = r + 0.05 * s
+    cx = w - ring
+    cy = h - ring
+
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    s = min(pix.width(), pix.height())
-    cx = pix.width() - 0.20 * pix.width()
-    cy = pix.height() - 0.20 * pix.height()
-    r = 0.21 * s
 
     # Knockout ring: separates the dot from the icon and the taskbar.
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(18, 20, 26))  # #12141a console background
-    painter.drawEllipse(QPointF(cx, cy), r + 0.06 * s, r + 0.06 * s)
+    painter.drawEllipse(QPointF(cx, cy), ring, ring)
 
-    if state in ("warn", "warn_key", "not_started"):
-        pen = QPen(QColor(color))
-        pen.setWidthF(max(2.0, 0.09 * s))
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(cx, cy), 0.62 * r, 0.62 * r)
-    else:
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(color))
-        painter.drawEllipse(QPointF(cx, cy), r, r)
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(QPointF(cx, cy), r, r)
     painter.end()
     return pix
 

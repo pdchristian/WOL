@@ -23,6 +23,12 @@
   #define AppVersion "2.7.4"
 #endif
 
+; Single source for the product name: [Setup] entries and the wizard title bar
+; both build on this, so a rename cannot silently split them.
+#ifndef AppName
+  #define AppName "Wake-on-LAN Manager"
+#endif
+
 ; UI test build: run iscc /DTestBuild=1 to get an unelevated copy under a
 ; separate file name (never ship/patch this one - it is for page layout
 ; screenshots only; remove it with Stop-Process, no install state is touched).
@@ -39,9 +45,9 @@
 [Setup]
 ; A stable AppId is required so Inno recognizes previous installs (reinstall).
 AppId={{A7F3C21D-9B6E-4A7F-8C2D-1E5F6A7B8C9D}
-AppName=Wake-on-LAN Manager
+AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName=Wake-on-LAN Manager {#AppVersion}
+AppVerName={#AppName} {#AppVersion}
 AppPublisher=Wake-on-LAN
 AppPublisherURL=
 AppSupportURL=
@@ -444,6 +450,11 @@ end;
 
 procedure InitializeWizard;
 begin
+  // The title bar shows the version too: "Setup - Wake-on-LAN Manager - 2.7.4".
+  // Appending to Inno's own caption keeps the localized prefix intact
+  // ("Setup" de/en, "Installation" fr, "Instalar" es).
+  WizardForm.Caption := WizardForm.Caption + ' - {#AppVersion}';
+
   // Extract the installer helper to {tmp} so it can be run as a custom action.
   ExtractTemporaryFile('installer.exe');
 

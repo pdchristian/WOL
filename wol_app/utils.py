@@ -1684,6 +1684,61 @@ def set_foreign_window_foreground(hwnd: int) -> bool:
         return False
 
 
+def read_local_server_reply(pipe_name: str, timeout_ms: int = 1200) -> str:
+    r"""Open a named pipe READ-ONLY and return the reply line (Windows only).
+
+    The single-instance raise handoff needs this when the running instance
+    sits at a HIGHER Windows integrity level than the launching one (e.g. it
+    was started by an elevated installer): MIC refuses write access to the
+    other process's pipe, so ``QLocalSocket`` (which opens read/write) fails
+    with ``ERROR_ACCESS_DENIED`` and the click on the shortcut does nothing.
+    Opening the same pipe read-only IS allowed, and opening it already counts
+    as a connection on the server side — which is the request; the answer is
+    then read back from that connection.
+
+    Returns "" when the pipe does not exist or nothing was answered.
+    """
+    if os.name != "nt" or not pipe_name:
+        return ""
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD,
+                                     wintypes.DWORD, ctypes.c_void_p,
+                                     wintypes.DWORD, wintypes.DWORD,
+                                     wintypes.HANDLE]
+    handle = kernel32.CreateFileW(str(pipe_name), 0x80000000,  # GENERIC_READ
+                                  0, None, 3,  # OPEN_EXISTING
+                                  0, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return ""
+
+    chunk = ctypes.create_string_buffer(512)
+    read = wintypes.DWORD()
+    avail = wintypes.DWORD()
+    payload = b""
+    deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
+    try:
+        while time.monotonic() < deadline:
+            if not kernel32.PeekNamedPipe(
+                    handle, None, 0, None, ctypes.byref(avail), None):
+                break  # peer already disconnected
+            if avail.value:
+                kernel32.ReadFile(handle, chunk, min(int(avail.value), 511),
+                                  ctypes.byref(read), None)
+                payload += chunk.raw[:int(read.value)]
+                break  # the answer is a single short write
+            time.sleep(0.03)
+    except Exception:
+        pass
+    finally:
+        kernel32.CloseHandle(handle)
+    return payload.decode("ascii", errors="replace").strip()
+
+
 def _force_window_foreground_macos(widget) -> bool:
     """macOS counterpart of :func:`force_window_foreground`.
 
