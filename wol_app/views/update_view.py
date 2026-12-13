@@ -32,6 +32,7 @@ from PyQt6.QtWidgets import (
 
 from wol_app import __version__
 from wol_app.app_core import HEADLESS_MODE, release_finished_thread, retire_thread
+from wol_app.build_info import display_version
 from wol_app.modern_theme import app_icon_pixmap
 from wol_app.translations import Translations
 from wol_app.update_dialog import UpdateAvailableDialog
@@ -120,7 +121,7 @@ class UpdateView(QWidget):
         about.addSpacing(6)
 
         self.version_label = QLabel(
-            f"{Translations.tr('dialog.about.version')} {__version__}")
+            f"{Translations.tr('dialog.about.version')} {display_version(__version__)}")
         self.version_label.setObjectName("aboutVersion")
         self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         about.addWidget(self.version_label, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -227,7 +228,8 @@ class UpdateView(QWidget):
     def retranslate(self) -> None:
         self.app_name.setText(Translations.tr("app.name"))
         self.version_label.setText(
-            f"{Translations.tr('dialog.about.version')} {__version__}")
+            f"{Translations.tr('dialog.about.version')} "
+            f"{display_version(__version__)}")
         self.description.setText(Translations.tr("dialog.about.description"))
         self.check_btn.setText(Translations.tr("modern.update.button.check"))
         self.changelog_btn.setText(Translations.tr("modern.update.button.changelog"))

@@ -21,12 +21,14 @@ bash packaging/build_deb.sh
 ls -l dist/wake-on-lan-manager_*.deb
 ```
 
-Expected: `dist/wake-on-lan-manager_2.7.4-1_all.deb`.
+Expected: `dist/wake-on-lan-manager_<version>+<build>-1_all.deb` — Release plus
+Git-Build-Nummer (siehe BUILD.md), z. B.
+`dist/wake-on-lan-manager_2.7.4+223-1_all.deb`.
 
 ## 3. Install
 
 ```bash
-sudo apt install ./dist/wake-on-lan-manager_2.7.4-1_all.deb
+sudo apt install ./dist/wake-on-lan-manager_*_all.deb
 ```
 
 ## 4. Smoke checks
@@ -72,4 +74,4 @@ All tests must pass (headless/offscreen).
 
 - Tag `v2.7.4`, build the `.deb`, attach it to the GitHub Release.
 - Install command in the release notes:
-  `sudo apt install ./wake-on-lan-manager_2.7.4-1_all.deb`
+  `sudo apt install ./wake-on-lan-manager_*_all.deb`

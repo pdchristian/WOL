@@ -4,6 +4,7 @@
 |---------------------|------------------------------------------------------------------------|
 | **title**           | Wake-on-LAN Manager                                                    |
 | **version**         | 2.7.4                                                                 |
+| **build**           | git commit count (`git rev-list --count HEAD`), shared by all platforms |
 | **okf_version**     | 1.0                                                                   |
 | **created**         | 2026-07-21                                                            |
 | **language**        | en                                                                    |
@@ -938,7 +939,22 @@ service bundle). After each service build,
 | `wol_host_service_onefile.spec`| `dist_onefile/WOL Host Service.exe`            | Host service (onefile)          |
 | `uninstaller.spec`             | `dist/uninstall.exe`                           | Standalone uninstaller          |
 | `installer.spec`               | `dist/installer.exe`                           | Custom-action helper (SCM/perms)|
-| `setup.iss` (Inno Setup)       | `dist/Wake-on-LAN Manager WinInstaller.exe`    | GUI installer with embedded app |
+| `setup.iss` (Inno Setup)       | `dist/Wake-on-LAN Manager WinInstaller <version>-<build>.exe` | GUI installer with embedded app |
+
+**Build number (all platforms):** the release (`X.Y.Z`) is maintained in
+`wol_app/__init__.py`; the *build* is derived, never maintained:
+`git rev-list --count HEAD` (`WOL_BUILD=<n>` overrides). `write_build_info.py`
+resolves it and writes the gitignored stamp `wol_app/_build.py`, which the frozen
+binary reads at runtime (there is no Git inside an EXE/.app). Because the number
+comes from the commit, the Windows, macOS, Ubuntu, Android and iOS builds of one
+commit show the same build — rebuilding a commit changes nothing, which is the
+point. Each platform stores it where the platform expects a build: Windows file
+version `2.7.4.<build>` + product version `2.7.4-<build>`, deb version
+`2.7.4+<build>-1` (dpkg forbids a second hyphen), macOS `CFBundleVersion`,
+Android `versionCode`, iOS `CURRENT_PROJECT_VERSION`. Comparisons (updater,
+macOS `service_version.txt`, installer registry) only ever see `X.Y.Z` —
+`build_info.release_only()` and the suffix-stripping in `updater._parse_version`.
+A dirty working tree warns and shows `2.7.4-<build>+dirty`. See BUILD.md.
 
 ### 8.2 Build Prerequisites
 

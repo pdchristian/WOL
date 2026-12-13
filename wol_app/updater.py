@@ -6,6 +6,7 @@ Uses only stdlib (urllib) — no external dependencies required.
 
 import json
 import logging
+import re
 import ssl
 import tempfile
 from typing import Any
@@ -70,11 +71,17 @@ def _parse_version(version_str: str) -> tuple:
     Normalizes to at least 3 numeric segments (e.g. ``1.2`` -> ``(1, 2, 0)``).
     Returns ``(0,)`` for invalid inputs so they are never treated as a valid
     newer version.
+
+    A build stamp is dropped first: releases are ``X.Y.Z`` while a built binary
+    may report ``X.Y.Z-2454`` (or ``+dirty``) in the UI. Comparing those with the
+    GitHub tag would report an update on every single build. A non-numeric
+    suffix (``1.2.3-beta``) is still rejected.
     """
     if not version_str or not isinstance(version_str, str):
         return (0,)
     try:
-        clean: str = normalize_tag(version_str)
+        clean: str = re.sub(r"[-+]\d{1,9}(?:\+[\w.+-]+)?$", "",
+                            normalize_tag(version_str))
         parts: list[int] = [int(part) for part in clean.split(".")]
         # Reject any non-numeric segment (e.g. "1.2.3-beta")
         if len(parts) == 0:

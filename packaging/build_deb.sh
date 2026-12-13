@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a Debian package (.deb) for the Wake-on-LAN Manager (Ubuntu/GNOME port).
 #
-# Produces  dist/wake-on-lan-manager_<version>-1_all.deb  which installs:
+# Produces  dist/wake-on-lan-manager_<version>+<build>-1_all.deb  which installs:
 #   * the GUI app            -> GNOME app grid entry "Wake-on-LAN Manager"
 #   * the WOL Host Service   -> systemd unit (enabled by default) + CLI
 #
@@ -9,9 +9,17 @@
 #   ./packaging/build_deb.sh
 #   sudo apt install ./dist/wake-on-lan-manager_*_all.deb
 #
+# Version = <release>+<build>: the release is wol_app/__init__.py, the build is
+# the git commit count (write_build_info.py) and is the same number the Windows,
+# macOS, Android and iOS build of that commit shows. dpkg forbids a second "-"
+# inside a version (upstream_version has no hyphens), so the build is appended
+# with "+": 2.7.4+2454-1 — and "DEB_REVISION" stays what it always meant, the
+# packaging revision.
+#
 # Environment overrides:
 #   DEB_REVISION=<n>   package revision (default 1)
 #   DEB_OUT=<dir>      output directory (default: <repo>/dist)
+#   WOL_BUILD=<n>      build number when Git is unavailable (shallow copies)
 set -euo pipefail
 
 PACKAGING_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +36,19 @@ if [ -z "$VERSION" ]; then
     echo "ERROR: could not read __version__ from wol_app/__init__.py" >&2
     exit 1
 fi
-FULL_VERSION="${VERSION}-${REVISION}"
+
+# Build number (git commit count). Also writes wol_app/_build.py, which the
+# installed app reads at runtime — inside the package there is no Git.
+BUILD="$(python3 "$PROJECT_DIR/write_build_info.py" --print --allow-no-git 2>/dev/null || true)"
+case "$BUILD" in ''|*[!0-9]*) BUILD=0 ;; esac
+if [ "$BUILD" -gt 0 ]; then
+    UPSTREAM="${VERSION}+${BUILD}"
+else
+    UPSTREAM="$VERSION"
+    echo "WARNING: no build number (Git missing?) - package version stays $VERSION" >&2
+fi
+
+FULL_VERSION="${UPSTREAM}-${REVISION}"
 STAGE="$OUT_DIR/stage/${PKG_NAME}_${FULL_VERSION}_all"
 
 echo "== $PKG_NAME $FULL_VERSION =="

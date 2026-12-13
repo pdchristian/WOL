@@ -48,6 +48,7 @@ Voraussetzungen: macOS mit **Xcode 15+** (iOS-Simulator 16+), optional Homebrew.
 
 ```bash
 brew install xcodegen
+python3 write_build_info.py --ios   # Build-Nummer (Git-Commits) in project.yml
 cd ios
 xcodegen generate
 open WolManager.xcodeproj

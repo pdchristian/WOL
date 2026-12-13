@@ -4,6 +4,80 @@
 # Wake-on-LAN Manager Version 2.7.4 - Service Watch Edition
 # Generated on 2026-09-03
 
+import os
+import re
+
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo,
+    StringFileInfo,
+    StringStruct,
+    StringTable,
+    VarFileInfo,
+    VarStruct,
+    VSVersionInfo,
+)
+
+
+def _release_and_build():
+    """Release-Nummer (wol_app/__init__.py) und Build-Stempel (wol_app/_build.py).
+
+    write_build_info.py erzeugt _build.py vor dem PyInstaller-Lauf (build.ps1,
+    Schritt 0b). Ohne Stempel bleibt der Build 0 — dann steht in der Dateiversion
+    nur X.Y.Z.0. Die Build-Nummer ist der Git-Commit-Zähler und damit auf allen
+    Plattformen gleich.
+    """
+    with open(os.path.join(SPECPATH, 'wol_app', '__init__.py'), encoding='utf-8') as fh:
+        release = re.search(r'__version__\s*=\s*["\'](\d+\.\d+\.\d+)["\']',
+                            fh.read()).group(1)
+    build = 0
+    stamp = os.path.join(SPECPATH, 'wol_app', '_build.py')
+    if os.path.exists(stamp):
+        with open(stamp, encoding='utf-8') as fh:
+            found = re.search(r'BUILD_NUMBER\s*=\s*(\d+)', fh.read())
+        if found:
+            build = int(found.group(1))
+    return release, build
+
+
+_release, _build = _release_and_build()
+# Windows will have four numeric segments (each <= 65535) in the file version;
+# the build fits into the fourth segment, the text version keeps X.Y.Z-<build>.
+_filevers = tuple([int(p) for p in _release.split('.')] + [_build % 65536])
+_version_info = VSVersionInfo(
+    ffi=FixedFileInfo(
+        filevers=_filevers,
+        prodvers=_filevers,
+        mask=0x3f,
+        flags=0x0,
+        fileType=0x1,   # VFT_APP
+        subtype=0x0,
+        date=(0, 0),
+    ),
+    kids=[
+        StringFileInfo([
+            # StringTable-Name = Sprache/Codeseite (0409 = en-US, 04b0 = 1200),
+            # muss zu VarFileInfo/Translation unten passen, sonst lesen Windows
+            # und Explorer die Strings nicht.
+            StringTable(
+                '040904b0',
+                [
+                    StringStruct('CompanyName', 'Wake-on-LAN'),
+                    StringStruct('FileDescription', 'Wake-on-LAN Manager'),
+                    StringStruct('FileVersion',
+                                 '.'.join(str(p) for p in _filevers)),
+                    StringStruct('LegalCopyright', 'Wake-on-LAN'),
+                    StringStruct('OriginalFilename',
+                                 'Wake-on-LAN Manager.exe'),
+                    StringStruct('ProductName', 'Wake-on-LAN Manager'),
+                    StringStruct('ProductVersion',
+                                 f'{_release}-{_build}' if _build else _release),
+                ],
+            ),
+        ]),
+        VarFileInfo([VarStruct('Translation', [1033, 1200])]),
+    ],
+)
+
 a = Analysis(
     ['run.py'],
     pathex=[],
@@ -61,6 +135,7 @@ exe = EXE(
     [],
     name='Wake-on-LAN Manager',
     icon='icon.ico',
+    version=_version_info,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

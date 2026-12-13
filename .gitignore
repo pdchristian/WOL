@@ -34,3 +34,5 @@ android_html/.gradle/
 
 # Xcode-Benutzereinstellungen (lokaler Zustand, erzeugt Merge-Konflikte)
 xcuserdata/
+# Build-Stempel (write_build_info.py) — Zahl kommt aus Git, darf nicht im Repo gepflegt werden
+wol_app/_build.py

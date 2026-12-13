@@ -18,6 +18,13 @@ if (-not (Test-Path $py)) { $py = 'python' }
 & $py (Join-Path $PSScriptRoot 'update_docs_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'Version-Sync fehlgeschlagen' }
 
+# Build-Nummer (Git-Commit-Zähler) — identisch mit Windows/macOS/Ubuntu/iOS bei
+# gleichem Commit; kommt als versionCode in die APK und in den Dateinamen.
+$buildOut = & $py (Join-Path $PSScriptRoot 'write_build_info.py') '--print' '--allow-no-git'
+if ($LASTEXITCODE -ne 0) { throw 'Build-Nummer nicht ermittelbar' }
+$appBuild = [int](($buildOut | Where-Object { $_ -match '^\d+$' } | Select-Object -Last 1))
+Write-Host "Build-Nummer: $appBuild" -ForegroundColor Cyan
+
 Push-Location $proj
 try {
     if ($Tests) {
@@ -26,7 +33,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Unit-Tests fehlgeschlagen' }
     }
     Write-Host '== APK-Build ==' -ForegroundColor Cyan
-    & $gradle :app:assembleDebug --no-daemon --console=plain 2>&1 |
+    & $gradle :app:assembleDebug "-PwolBuild=$appBuild" --no-daemon --console=plain 2>&1 |
         Select-String -Pattern '^e:|BUILD|FAILED|warning:' | ForEach-Object { $_.Line }
     if ($LASTEXITCODE -ne 0) { throw 'APK-Build fehlgeschlagen' }
 
@@ -36,8 +43,9 @@ try {
     # Versionsname aus build.gradle.kts lesen, damit der Dateiname immer stimmt
     $gradleFile = Join-Path $proj 'app\build.gradle.kts'
     $ver = (Select-String -Path $gradleFile -Pattern 'versionName\s*=\s*"([0-9.]+)"').Matches[0].Groups[1].Value
+    $verTag = if ($appBuild -gt 0) { "$ver-$appBuild" } else { $ver }
     Get-ChildItem $distDir -Filter 'wolmanager-android-html-*-debug.apk' | Remove-Item -Force
-    $out = Join-Path $distDir "wolmanager-android-html-$ver-debug.apk"
+    $out = Join-Path $distDir "wolmanager-android-html-$verTag-debug.apk"
     Copy-Item $apk $out -Force
     Get-Item $out | Select-Object Name, Length, LastWriteTime
     Write-Host "OK: $out" -ForegroundColor Green

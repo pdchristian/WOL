@@ -73,7 +73,11 @@ DOC_PATTERNS: dict[str, list[tuple[str, str]]] = {
         (r"(Version )\d+\.\d+\.\d+", r"\g<1>{version}"),
     ],
     "docs/ubuntu/vm-test-guide.md": [
-        (r"(wake-on-lan-manager_)\d+\.\d+\.\d+(-1_all\.deb)", r"\g<1>{version}\g<2>"),
+        # The .deb name carries the build after a "+": 2.7.4+223-1_all.deb.
+        # Only the release part is kept fresh — the build is Git state, not repo
+        # state, so an example may show an older number.
+        (r"(wake-on-lan-manager_)\d+\.\d+\.\d+(?=\+\d+-1_all\.deb)",
+         r"\g<1>{version}"),
         (r"(Tag `v)\d+\.\d+\.\d+(`)", r"\g<1>{version}\g<2>"),
     ],
     "docs/ubuntu/03-packaging-release.md": [

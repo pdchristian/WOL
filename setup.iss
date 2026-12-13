@@ -23,6 +23,18 @@
   #define AppVersion "2.7.4"
 #endif
 
+; Build number = git commit count (see write_build_info.py / build.ps1 passes
+; /DAppBuild= and /DBuildSuffix=). It identifies the source the installer was
+; built from and is identical on Windows, macOS, Ubuntu, Android and iOS for the
+; same commit. Deliberately NOT part of AppVersion: the uninstall registry and
+; every version comparison keep the plain release number X.Y.Z.
+#ifndef AppBuild
+  #define AppBuild "0"
+#endif
+#ifndef BuildSuffix
+  #define BuildSuffix ""
+#endif
+
 ; Single source for the product name: [Setup] entries and the wizard title bar
 ; both build on this, so a rename cannot silently split them.
 #ifndef AppName
@@ -34,12 +46,21 @@
 ; screenshots only; remove it with Stop-Process, no install state is touched).
 #ifdef TestBuild
   #define PrivLevel "lowest"
-  #define OutBase "Wake-on-LAN Manager WinInstaller TEST"
   #define MutexName "WakeOnLANManagerSetupMutexTEST"
 #else
   #define PrivLevel "admin"
-  #define OutBase "Wake-on-LAN Manager WinInstaller"
   #define MutexName "WakeOnLANManagerSetupMutex"
+#endif
+
+; Artefact name: build.ps1 passes /DOutBase including version+build, so the five
+; platform builds can never be mixed up. Compiled without that switch the file
+; name stays as it always was.
+#ifndef OutBase
+  #ifdef TestBuild
+    #define OutBase "Wake-on-LAN Manager WinInstaller TEST"
+  #else
+    #define OutBase "Wake-on-LAN Manager WinInstaller"
+  #endif
 #endif
 
 [Setup]
@@ -47,12 +68,15 @@
 AppId={{A7F3C21D-9B6E-4A7F-8C2D-1E5F6A7B8C9D}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName} {#AppVersion}{#BuildSuffix}
 AppPublisher=Wake-on-LAN
 AppPublisherURL=
 AppSupportURL=
 AppUpdatesURL=
-VersionInfoVersion={#AppVersion}.0
+; Explorer shows the build in the file version: 2.7.4.<build> (Inno requires up
+; to four numeric segments here, and VersionInfoProductVersion the same — so the
+; readable "2.7.4-<build>" lives in AppVerName, the wizard title and the file name.
+VersionInfoVersion={#AppVersion}.{#AppBuild}
 VersionInfoProductName=Wake-on-LAN Manager
 DefaultDirName={autopf}\WakeOnLAN
 DefaultGroupName=Wake-on-LAN Manager
@@ -264,6 +288,7 @@ var
   DescKeep: TNewStaticText;
   DescImport: TNewStaticText;
   DescFresh: TNewStaticText;
+  CfgRadioH: Integer;    // one text line at the current DPI = radio height
   AutoCfgPath: String;   // '{src}\devices.json' when it exists, else ''
   SelMode: String;       // 'keep' | 'import' | 'fresh'
   SelPath: String;       // devices.json path for 'import'
@@ -283,6 +308,25 @@ begin
     Result := ScaleY(15);
 end;
 
+// A radio button does not grow with the font: at 200% scaling (4K TV) its
+// caption was cut at the bottom - the descenders of "Geräte" and "beginnen"
+// were simply gone. Measure how tall one line of the wizard font really is
+// (a TNewStaticText auto-fits exactly that, and it never gets clipped) and
+// give the radios that height instead of a hardcoded ScaleY(20).
+function MeasureCfgTextHeight(Page: TWizardPage): Integer;
+var
+  Probe: TNewStaticText;
+begin
+  Probe := TNewStaticText.Create(Page);
+  Probe.Parent := Page.Surface;
+  Probe.AutoSize := True;
+  Probe.Caption := 'ÄÖÜäöüfgjpqy';
+  Result := Probe.Height;
+  Probe.Free;
+  if Result < ScaleY(15) then
+    Result := ScaleY(15);
+end;
+
 // Flow the page top-down. The three description labels AND CfgNote/CfgInfo
 // can occupy 1..n lines depending on language, DPI and (for CfgInfo) the
 // selected path length, so no fixed Top values can be used - the wrapped
@@ -293,13 +337,20 @@ procedure LayoutCfgControls;
 var
   Y: Integer;
 begin
+  // The radios never grow with the font, so force the measured one-line height
+  // on them here (captions are already assigned, and this runs again whenever
+  // a caption changes - nothing can shrink the row back afterwards).
+  RbKeep.Height := CfgRadioH;
+  RbImport.Height := CfgRadioH;
+  RbFresh.Height := CfgRadioH;
+
   Y := ScaleY(4);
   RbKeep.Top := Y;
-  Y := Y + ScaleY(20);                      // radio row
+  Y := Y + RbKeep.Height + ScaleY(2);
   DescKeep.Top := Y;
   Y := Y + CfgRowHeight(DescKeep) + ScaleY(10);
   RbImport.Top := Y;
-  Y := Y + ScaleY(20);                      // radio row
+  Y := Y + RbImport.Height + ScaleY(2);
   DescImport.Top := Y;
   Y := Y + CfgRowHeight(DescImport) + ScaleY(6);
   CfgNote.Top := Y;
@@ -310,7 +361,7 @@ begin
   CfgInfo.Top := Y;
   Y := Y + CfgRowHeight(CfgInfo) + ScaleY(14);
   RbFresh.Top := Y;
-  Y := Y + ScaleY(20);                      // radio row
+  Y := Y + RbFresh.Height + ScaleY(2);
   DescFresh.Top := Y;
 end;
 
@@ -453,7 +504,7 @@ begin
   // The title bar shows the version too: "Setup - Wake-on-LAN Manager - 2.7.4".
   // Appending to Inno's own caption keeps the localized prefix intact
   // ("Setup" de/en, "Installation" fr, "Instalar" es).
-  WizardForm.Caption := WizardForm.Caption + ' - {#AppVersion}';
+  WizardForm.Caption := WizardForm.Caption + ' - {#AppVersion}{#BuildSuffix}';
 
   // Extract the installer helper to {tmp} so it can be run as a custom action.
   ExtractTemporaryFile('installer.exe');
@@ -473,6 +524,7 @@ begin
 
   CfgPage := CreateCustomPage(wpSelectTasks,
     ExpandConstant('{cm:cfg_page_title}'), ExpandConstant('{cm:cfg_page_desc}'));
+  CfgRadioH := MeasureCfgTextHeight(CfgPage);
 
   RbKeep := TRadioButton.Create(CfgPage);
   RbKeep.Parent := CfgPage.Surface;

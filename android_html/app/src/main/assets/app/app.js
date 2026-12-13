@@ -655,6 +655,12 @@ const Native = (typeof window !== "undefined" && window.Native) ? window.Native 
 /* Versionsname kommt von nativ ("info" → BuildConfig); Fallback nur für Browser-Vorschau.
    Die verbindliche Nummer steht in wol_app/__init__.py (wird beim Build synchronisiert). */
 let APP_VERSION = "2.7.4";
+/* Build = Git-Commit-Zähler des Builds (nativ: BuildConfig.VERSION_CODE).
+   Gemeinsame Nummer über Windows/macOS/Ubuntu/Android/iOS hinweg. */
+let APP_BUILD = "";
+function fullVersion() {
+  return APP_BUILD ? APP_VERSION + "-" + APP_BUILD : APP_VERSION;
+}
 
 /* Reine Laufzeit-Felder pro Gerät (nie persistiert). */
 function rtDefaults() {
@@ -1902,7 +1908,7 @@ function renderSettings() {
     <div class="aboutBlock">
       <div class="logoTile">⚡</div>
       <div class="aboutTitle">${esc(t("about.name"))}</div>
-      <div class="aboutVer">${esc(t("about.version", { v: APP_VERSION }))} · Android</div>
+      <div class="aboutVer">${esc(t("about.version", { v: fullVersion() }))} · Android</div>
       <div class="aboutText">${esc(t("about.desc"))}</div>
       <div style="display:flex;gap:10px;justify-content:center">
         <button class="btn primary small" data-act="upd-check">${esc(t("upd.check"))}</button>
@@ -2384,7 +2390,7 @@ function applySnapshot(s) {
 }
 function boot() {
   Native.call("info", {}).then(res => {
-    if (res.ok && res.data && res.data.versionName) { APP_VERSION = res.data.versionName; renderSettings(); }
+    if (res.ok && res.data && res.data.versionName) { APP_VERSION = res.data.versionName; APP_BUILD = res.data.versionCode || ""; renderSettings(); }
   });
   Native.call("snapshot", {}).then(res => {
     if (res.ok) { applySnapshot(res.data); renderAll(); refreshStatus(); loadIfaces(); }

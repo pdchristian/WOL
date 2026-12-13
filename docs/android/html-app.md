@@ -14,7 +14,7 @@ Voraussetzungen (wie in `build_html.ps1` hinterlegt):
 - Android SDK: `C:\Users\cp\AppData\Local\Android\Sdk` (in `local.properties`)
 
 ```powershell
-# APK bauen (-> dist_onefile\wolmanager-android-html-<version>-debug.apk)
+# APK bauen (-> dist_onefile\wolmanager-android-html-<version>-<build>-debug.apk)
 .\build_html.ps1
 
 # inklusive Unit-Tests
@@ -22,11 +22,14 @@ Voraussetzungen (wie in `build_html.ps1` hinterlegt):
 ```
 
 Installation auf dem Gerät: APK kopieren und öffnen (Debug-Signatur), z. B.
-`adb install -r dist_onefile\wolmanager-android-html-<version>-debug.apk`
-(`<version>` = `versionName` unten).
+`adb install -r dist_onefile\wolmanager-android-html-<version>-<build>-debug.apk`
+(`<version>` = `versionName` unten, `<build>` = Git-Commit-Zähler, siehe
+[BUILD.md](../BUILD.md)).
 
 Wichtige Parameter: `applicationId de.wolmanager.html`, `versionName 2.7.4`,
-minSdk 26, compileSdk 34, AGP 8.5.2, Kotlin 2.0.21 – **kein Compose**.
+`versionCode` = Build-Nummer (automatisch: `-PwolBuild`, `WOL_BUILD` oder `git`
+in `wolBuildNumber()` — nicht mehr von Hand erhöhen), minSdk 26, compileSdk 34,
+AGP 8.5.2, Kotlin 2.0.21 – **kein Compose**.
 
 ## Architektur
 

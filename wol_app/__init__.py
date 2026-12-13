@@ -18,6 +18,11 @@ Plattform-Pill, RDP/Turbo-VNC-Routing, gruppierte Einstellungen), lassen die
 Mobile-App unverändert — sie behält ihre vorherige Release-Nummer, bis sie
 eigene Änderungen trägt. ``tests/test_version_sync.py`` stellt sicher, dass
 jede Linie mit ihren Build-Dateien übereinstimmt.
+
+Dazu kommt der **Build-Stempel** ``2.7.4-223`` aus ``wol_app.build_info``: die
+Build-Nummer ist der Git-Commit-Zähler, wird nicht gepflegt und ist auf allen
+Plattformen gleich (``write_build_info.py`` erzeugt ``wol_app/_build.py``,
+gitignoret). Verglichen wird trotzdem nur ``X.Y.Z`` — siehe BUILD.md.
 """
 
 __version__ = "2.7.4"

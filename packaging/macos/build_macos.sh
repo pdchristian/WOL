@@ -9,7 +9,7 @@
 #
 # Ergebnis:
 #   dist/Wake-on-LAN Manager.app            (enthält Contents/Resources/WOL Host Service)
-#   dist/Wake-on-LAN-Manager_<version>_arm64.dmg
+#   dist/Wake-on-LAN Manager_<version>-<build>_arm64.dmg
 #   dist/WOL Host Service/                   (onedir, zusätzlich zur Einbettung)
 #
 # Hinweis: Unsigned -> Verteiler müssen Rechtsklick > Oeffnen (Gatekeeper)
@@ -40,13 +40,27 @@ echo "  Interpreter: $PY"
 VERSION="$("$PY" -c 'import sys; sys.path.insert(0, "'"$PROJECT_DIR"'"); import wol_app; print(wol_app.__version__)')"
 echo "  Version: $VERSION"
 
+# Build number = git commit count (write_build_info.py). Dieselbe Zahl wie beim
+# Windows-/Ubuntu-/Android-/iOS-Bau desselben Commits; sie kommt ins
+# CFBundleVersion der .app und in den DMG-Namen, NICHT in CFBundleShortVersionString
+# (macOS verlangt dort max. drei Zahlen) und nie in den Service-Stempel unten.
+BUILD="$("$PY" write_build_info.py --allow-no-git --print 2>/dev/null || echo 0)"
+case "$BUILD" in ''|*[!0-9]*) BUILD=0 ;; esac
+if [ "$BUILD" -gt 0 ]; then
+    DMG_SUFFIX="_${VERSION}-${BUILD}"
+else
+    DMG_SUFFIX="_${VERSION}"
+    echo "  WARNUNG: keine Build-Nummer (kein Git?) - Bundle bleibt ohne Stempel" >&2
+fi
+echo "  Build: $BUILD"
+
 # --- Step 0: Versions-Sync ---------------------------------------------------
 echo "[0/5] Synchronisiere Version in docs..."
 "$PY" update_docs_version.py
 
 # --- Step 1: Aufraeumen ------------------------------------------------------
 echo "[1/5] Bereite Build vor..."
-rm -rf "$DIST_DIR/$APP_NAME.app" "$DIST_DIR/${APP_NAME}_${VERSION}_arm64.dmg"
+rm -rf "$DIST_DIR/$APP_NAME.app" "$DIST_DIR/${APP_NAME}${DMG_SUFFIX}_arm64.dmg"
 rm -rf "$DIST_DIR/$SERVICE_NAME"
 rm -rf "build/$APP_NAME" "build/$SERVICE_NAME"
 
@@ -77,6 +91,8 @@ if [ ! -x "$DIST_DIR/$SERVICE_NAME/$SERVICE_NAME" ]; then
 fi
 # Versions-Stempel: die App vergleicht ihn mit der installierten Version
 # (Update-Erkennung) und schreibt ihn beim Installieren als Marker.
+# Bewusst nur X.Y.Z — der Build ändert sich bei jedem Commit und würde einen
+# nie endenden "Update verfügbar"-Zyklus auslösen.
 echo "$VERSION" > "$DIST_DIR/$SERVICE_NAME/service_version.txt"
 codesign --force --sign - "$DIST_DIR/$SERVICE_NAME/$SERVICE_NAME" 2>/dev/null || true
 
@@ -91,6 +107,16 @@ if [ ! -x "$DIST_DIR/$APP_NAME.app/Contents/Resources/$SERVICE_NAME/$SERVICE_NAM
     echo "FEHLER: Host-Service-Payload fehlt im .app-Bundle (Spec datas?)." >&2
     exit 1
 fi
+# Stempel ins Bundle: Release in CFBundleShortVersionString (max. drei Zahlen),
+# Build in CFBundleVersion. Vor der Signatur setzen, sonst ist sie ungültig.
+PLIST="$DIST_DIR/$APP_NAME.app/Contents/Info.plist"
+stamp_plist() {
+    /usr/libexec/PlistBuddy -c "Set :$1 $2" "$PLIST" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
+}
+stamp_plist CFBundleShortVersionString "$VERSION"
+stamp_plist CFBundleVersion "$BUILD"
+echo "  Info.plist: $VERSION (Build $BUILD)"
 # Ad-hoc-Signatur: ohne jede Signatur verweigert macOS arm64-Binaeres den
 # Start - auch fuer den eingebetteten Service (codesign --deep).
 codesign --force --deep --sign - "$DIST_DIR/$APP_NAME.app" 2>/dev/null || \
@@ -98,7 +124,7 @@ codesign --force --deep --sign - "$DIST_DIR/$APP_NAME.app" 2>/dev/null || \
 
 # --- Step 5: DMG ---------------------------------------------------------------
 echo "[5/5] Erzeuge DMG..."
-DMG="$DIST_DIR/${APP_NAME}_${VERSION}_arm64.dmg"
+DMG="$DIST_DIR/${APP_NAME}${DMG_SUFFIX}_arm64.dmg"
 STAGING="$DIST_DIR/dmg_staging"
 rm -rf "$STAGING" "$DMG"; mkdir -p "$STAGING"
 cp -R "$DIST_DIR/$APP_NAME.app" "$STAGING/"

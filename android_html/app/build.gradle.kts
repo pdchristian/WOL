@@ -14,7 +14,12 @@ android {
         applicationId = "de.wolmanager.html"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
+        // versionCode = Build-Nummer (Git-Commit-Zähler) — dieselbe Zahl wie beim
+        // Windows-/macOS-/Ubuntu-/iOS-Bau desselben Commits, und sie steigt streng
+        // monoton, was Google Play für Updates verlangt. versionName bleibt die
+        // gepflegte Release-Nummer X.Y.Z (der Update-Check vergleicht sie mit den
+        // GitHub-Tags, der Build käme dort als "neuer" durch).
+        versionCode = wolBuildNumber()
         versionName = "2.7.4"
     }
 
@@ -43,6 +48,28 @@ android {
     // HTML/JS/CSS aus dem assets-Ordner nie komprimieren (lädt sonst schneller/sauber)
     androidResources {
         noCompress("html", "css", "js", "json")
+    }
+}
+
+/**
+ * Build-Nummer für `versionCode`: Vorrang hat `-PwolBuild=<n>` (build_html.ps1
+ * fragt sie über `write_build_info.py` ab), dann `WOL_BUILD`, dann Git direkt im
+ * Repo — deshalb liefert ein nacktes `gradle assembleDebug` dieselbe Zahl wie die
+ * anderen Plattformen. Der Fallback ist nur für Quell-Tarballs ohne Git nötig.
+ */
+fun wolBuildNumber(): Int {
+    (findProperty("wolBuild") as? String)?.trim()?.toIntOrNull()?.let { return it }
+    System.getenv("WOL_BUILD")?.trim()?.toIntOrNull()?.let { return it }
+    return try {
+        val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+            .directory(rootDir.parentFile)
+            .redirectErrorStream(true)
+            .start()
+        val output = proc.inputStream.bufferedReader().readText().trim()
+        val code = proc.waitFor()
+        if (code == 0) output.toIntOrNull() ?: 14 else 14
+    } catch (_: Exception) {
+        14
     }
 }
 

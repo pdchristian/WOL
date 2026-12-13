@@ -50,6 +50,19 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host $versionResult
 Write-Host "  Docs synced." -ForegroundColor Green
 
+# --- Step 0b: Build number (git commit count) ---
+# Same number on Windows/macOS/Ubuntu/Android/iOS for the same commit; written
+# into wol_app\_build.py so the frozen EXE knows it too (no git at runtime).
+Write-Host "[0b/8] Stamping build number..." -ForegroundColor Yellow
+$buildOut = & $PY write_build_info.py --print
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ERROR: Could not determine build number (git missing? set WOL_BUILD=<n>)." -ForegroundColor Red
+    exit 1
+}
+$appBuild = [int](($buildOut | Where-Object { $_ -match '^\d+$' } | Select-Object -Last 1))
+$buildSuffix = if ($appBuild -gt 0) { "-$appBuild" } else { "" }
+Write-Host "  Build: $appBuild (git commit count)" -ForegroundColor DarkGray
+
 # --- Step 1: Clean previous builds ---
 Write-Host "[1/8] Cleaning previous builds..." -ForegroundColor Yellow
 if (Test-Path $DIST_DIR) {
@@ -188,17 +201,21 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($appVersion)) {
     Write-Host "ERROR: Could not determine app version." -ForegroundColor Red
     exit 1
 }
-Write-Host "  App version: $appVersion" -ForegroundColor DarkGray
+Write-Host "  App version: $appVersion (build $appBuild)" -ForegroundColor DarkGray
 
-# Compile setup.iss -> dist\Wake-on-LAN Manager Setup.exe
-& $iscc "/DAppVersion=$appVersion" "setup.iss"
+# Compile setup.iss -> dist\Wake-on-LAN Manager WinInstaller <version>-<build>.exe
+# AppVersion stays the plain release (uninstall registry / comparisons); the
+# build only appears in the file version, the product version and the name.
+$setupBase = "Wake-on-LAN Manager WinInstaller"
+& $iscc "/DAppVersion=$appVersion" "/DAppBuild=$appBuild" `
+       "/DBuildSuffix=$buildSuffix" "/DOutBase=$setupBase$buildSuffix" "setup.iss"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "ERROR: Inno Setup compilation failed!" -ForegroundColor Red
     exit 1
 }
 
 # Verify the GUI installer exists
-$setupExe = Join-Path $DIST_DIR "Wake-on-LAN Manager WinInstaller.exe"
+$setupExe = Join-Path $DIST_DIR "$setupBase$buildSuffix.exe"
 if (-not (Test-Path $setupExe)) {
     Write-Host "ERROR: Setup executable not found at $setupExe" -ForegroundColor Red
     exit 1

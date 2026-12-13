@@ -28,11 +28,16 @@ existiert als eigene macOS-Variante (launchd, PAM).
 ```
 
 Ergebnis: `dist/Wake-on-LAN Manager.app`,
-`dist/Wake-on-LAN Manager_<version>_arm64.dmg` (~48 MB, enthält
+`dist/Wake-on-LAN Manager_<version>-<build>_arm64.dmg` (~48 MB, enthält
 `Applications`-Symlink). Das Service-Bundle wird zuerst als
 `dist/WOL Host Service/` (onedir) gebaut und dann in die App eingebettet
 (`Contents/Resources/WOL Host Service`); der Build bricht ab, wenn die
 Payload in der .app fehlt.
+
+Die Build-Nummer (Git-Commit-Zähler) sitzt in `CFBundleVersion`, die Release in
+`CFBundleShortVersionString` — macOS erlaubt in letzterer nur drei Zahlen. Der
+Stempel `service_version.txt` des Host Services enthält bewusst nur `X.Y.Z`
+(Update-Erkennung vergleicht ihn).
 
 - **Unsigned:** kein Apple-Developer-Account. Der Build wird lokal mit
   Ad-hoc-Signatur (`codesign -s -`) versehen — ohne jede Signatur verweigert
