@@ -6,7 +6,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$env:JAVA_HOME = 'C:\Program Files\Android\openjdk\jdk-21.0.8'
+# Das JDK-Verzeichnis wechselt mit jedem Update (jdk-21.0.8 -> jdk-21.0.13.1),
+# also nicht hart pinnen: ein gesetztes JAVA_HOME wird übernommen, sonst gewinnt
+# das neueste JDK 21 unter C:\Program Files\Android\openjdk.
+$jdkFound = @(Get-ChildItem 'C:\Program Files\Android\openjdk' -Directory -Filter 'jdk-21*' -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName)
+$jdkCandidates = @($env:JAVA_HOME) + $jdkFound
+$env:JAVA_HOME = $jdkCandidates |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ 'bin\java.exe')) } |
+    Select-Object -First 1
+if (-not $env:JAVA_HOME) {
+    throw 'Kein JDK 21 gefunden (JAVA_HOME setzen oder unter C:\Program Files\Android\openjdk installieren).'
+}
 $gradle = 'C:\tools\gradle-8.7\bin\gradle.bat'
 $proj = Join-Path $PSScriptRoot 'android_html'
 $distDir = Join-Path $PSScriptRoot 'dist_onefile'
