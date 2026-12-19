@@ -29,9 +29,11 @@ the host's own loopback probes; an ``https://`` endpoint is reported as
 """
 
 import http.client
+import json
 import re
 import socket
 import time
+from urllib.parse import quote
 
 #: Seconds a TCP connect may take. Twice the host's own loopback probe
 #: (``WATCH_PORT_TIMEOUT_S`` = 0.25 s): a LAN round-trip through a real
@@ -212,6 +214,54 @@ def _server_hint(status_body: str) -> str:
     if "<html" in status_body.lower()[:200]:
         return "html"
     return ""
+
+
+#: ``/v1/models`` statuses that mean "this model serves right now" (host
+#: protocol v11). Everything else is a model the server would still have to
+#: load — and on a llama-swap-style server even a ``GET /metrics?model=<name>``
+#: triggers exactly that, which a read-only reachability probe must never do.
+_MODEL_STATES_RESIDENT = ("loaded", "sleeping")
+
+#: How many resident models ``probe_endpoint`` may ask for a model-filtered
+#: ``/metrics`` answer. Each attempt costs a full HTTP timeout on its own
+#: connection and the ports of a device run one after another, so the cap keeps
+#: a multi-model endpoint from stretching a device check by several seconds.
+_METRICS_MODEL_ATTEMPTS = 3
+
+
+def resident_models_from_body(body: str) -> list:
+    """Model ids that serve right now from a ``/v1/models`` body ([] = none).
+
+    Same residency rule as the Host Service: the entry's ``status`` is an
+    object (``{"value": "loaded"}``) on llama-server and llama-swap-style
+    builds, a plain string on some others, and **absent** on a plain
+    single-model server — where what is listed is what is loaded.
+    """
+    if not body:
+        return []
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return []
+    names: list = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("id") or item.get("name") or "").strip()
+        if not name or name in names:
+            continue
+        status = item.get("status")
+        if isinstance(status, dict):
+            state = str(status.get("value", "")).strip().lower()
+        else:
+            state = str(status or "").strip().lower()
+        if state and state not in _MODEL_STATES_RESIDENT:
+            continue
+        names.append(name)
+    return names
 
 
 def verdict_severity(verdict: str) -> int:
@@ -406,6 +456,22 @@ def probe_endpoint(host: str, port: int, api_key: str = "",
     started = time.monotonic()
     metrics_status, _ = http_get(host, port, "/metrics", api_key, http_timeout,
                                  accept="text/plain, application/json")
+    if metrics_status not in (None, 200):
+        # A **multi-model** server (llama-swap, a llama.cpp model router,
+        # Strata with several models) refuses the plain form with
+        # 400 "model name is missing from the request" and serves only
+        # GET /metrics?model=<name>. The model names came with the
+        # /v1/models answer above; only resident ones are asked, because on
+        # such a server a request for an unloaded model LOADS that model.
+        # A port that never answered the plain form at all is not asked
+        # either: that is a timeout, and every retry would pay it again.
+        for name in resident_models_from_body(body)[:_METRICS_MODEL_ATTEMPTS]:
+            metrics_status, _ = http_get(
+                host, port, "/metrics?model=" + quote(name, safe=""), api_key,
+                http_timeout, accept="text/plain, application/json")
+            if metrics_status == 200:
+                out["metrics_model"] = name
+                break
     out["ms"]["metrics"] = int((time.monotonic() - started) * 1000)
     out["metrics"] = "ok" if metrics_status == 200 else "unreadable"
     out["verdict"] = "ok" if out["metrics"] == "ok" else "metrics_unreadable"

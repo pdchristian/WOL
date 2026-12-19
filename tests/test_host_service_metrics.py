@@ -371,11 +371,11 @@ class TestLoadedModels:
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
         monkeypatch.setattr(
-            wol_host_service, "_fetch_model_metrics",
-            lambda port, name, api_key="": ({"prompt_tps": 261.15,
-                                 "predicted_tps": 26.65}
-                                if name == "Qwen3.8-Flash-256k-62"
-                                else None))
+            wol_host_service, "_fetch_model_metrics_and_activity",
+            lambda port, name, api_key="": (({"prompt_tps": 261.15,
+                                  "predicted_tps": 26.65}
+                                 if name == "Qwen3.8-Flash-256k-62"
+                                 else None), None))
         wol_host_service._WATCH_PROCS.clear()
         try:
             result = wol_host_service._watched_processes(
@@ -671,7 +671,7 @@ class TestModelThroughput:
 
         def tps(port, model, api_key=""):
             order.append("throughput")
-            return {"prompt_tps": 100.0, "predicted_tps": 10.0}
+            return ({"prompt_tps": 100.0, "predicted_tps": 10.0}, 0)
 
         def activity(port, api_key=""):
             order.append("activity")
@@ -682,7 +682,8 @@ class TestModelThroughput:
             return {"api_kind": "llama.cpp"}
 
         monkeypatch.setattr(wol_host_service, "_fetch_models_and_up", models)
-        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics", tps)
+        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics_and_activity",
+                            tps)
         monkeypatch.setattr(wol_host_service, "_fetch_api_activity", activity)
         monkeypatch.setattr(wol_host_service, "_probe_api_identity", probe)
         wol_host_service._WATCH_PROCS.clear()
@@ -897,9 +898,10 @@ class TestApiCapabilityProbe:
                 "api_info": {"server": "Strata 0.1.30",
                              "context": 262144, "slots": 1}})
         monkeypatch.setattr(
-            wol_host_service, "_fetch_model_metrics",
-            lambda port, name, api_key="": {"prompt_tps": 398.0, "predicted_tps": 72.2,
-                                "total_tokens": 19456405})
+            wol_host_service, "_fetch_model_metrics_and_activity",
+            lambda port, name, api_key="": ({"prompt_tps": 398.0,
+                                             "predicted_tps": 72.2,
+                                             "total_tokens": 19456405}, None))
         wol_host_service._WATCH_PROCS.clear()
         try:
             result = wol_host_service._watched_processes([":8081"])
@@ -1073,6 +1075,197 @@ class TestRequestsActive:
                             lambda *a, **k: (200, "{not json"))
         assert wol_host_service._fetch_api_activity(8080) is None
 
+    # ── multi-model servers (llama-swap, llama.cpp model router) ────────
+    # A plain GET /metrics is refused there with
+    # 400 {"error":{"message":"model name is missing from the request"}};
+    # only GET /metrics?model=<name> answers, and that body carries the
+    # model's own requests_processing/requests_deferred pair. The host
+    # already reads it for the throughput figures, so the activity count
+    # costs nothing extra - and without it a multi-model llama.cpp sat on
+    # the amber struck-through "activity not measurable" bolt forever.
+
+    @staticmethod
+    def _multi_model_http(bodies: "dict[str, str]"):
+        """``_http_get_loopback`` stand-in of such a server.
+
+        Plain ``/metrics`` -> 400 with that error body, ``/metrics?model=<name>``
+        -> 200 with the body given for *name* in *bodies*.
+        """
+        def fake_get(port, path, accept, max_bytes=262_144, api_key="",
+                     timeout=None):
+            if path == "/metrics":
+                return 400, ('{"error":{"code":400,"message":"model name is '
+                             'missing from the request",'
+                             '"type":"invalid_request_error"}}')
+            if path.startswith("/metrics?model="):
+                name = path.split("=", 1)[1]
+                if name in bodies:
+                    return 200, bodies[name]
+            return 404, ""
+        return fake_get
+
+    def _patch_watch_machinery(self, monkeypatch, models):
+        proc = mock.MagicMock()
+        proc.info = {"pid": 1, "name": "llama-server.exe"}
+        proc.cpu_percent.return_value = 0.0
+        proc.memory_info.return_value = mock.MagicMock(rss=1)
+        proc.create_time.return_value = 0
+        proc.cmdline.return_value = ["llama-server.exe"]
+        fake_psutil = mock.MagicMock()
+        fake_psutil.process_iter.return_value = [proc]
+        monkeypatch.setitem(sys.modules, "psutil", fake_psutil)
+        monkeypatch.setattr(wol_host_service, "_check_port_loopback",
+                            lambda port: True)
+        monkeypatch.setattr(
+            wol_host_service, "_fetch_models_and_up",
+            lambda port, api_key="": (list(models), {}, True))
+        monkeypatch.setattr(wol_host_service, "_probe_api_identity",
+                            lambda port, api_up=False, api_key="": {})
+
+    def test_per_model_probe_returns_activity_too(self, monkeypatch):
+        """One per-model body yields throughput AND the activity count."""
+        body = ("llamacpp:prompt_tokens_seconds 261.15\n"
+                "llamacpp:predicted_tokens_seconds 26.65\n"
+                "llamacpp:requests_processing 2\n"
+                "llamacpp:requests_deferred 1\n")
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            lambda *a, **k: (200, body))
+        metrics, activity = wol_host_service._fetch_model_metrics_and_activity(
+            8080, "MM0-One")
+        assert metrics == {"prompt_tps": 261.15, "predicted_tps": 26.65}
+        assert activity == 3
+
+    def test_sum_model_activity(self):
+        """No count at all stays None; counts sum, negatives clamp to 0."""
+        assert wol_host_service._sum_model_activity(None) is None
+        assert wol_host_service._sum_model_activity([None, None]) is None
+        assert wol_host_service._sum_model_activity([0, 0]) == 0
+        assert wol_host_service._sum_model_activity([2, None, 1]) == 3
+        assert wol_host_service._sum_model_activity([-1, 2]) == 2
+
+    def test_multi_model_activity_summed_over_models(self, monkeypatch):
+        """400 on plain /metrics -> the per-model counts add up instead."""
+        busy = ("llamacpp:prompt_tokens_seconds 261.15\n"
+                "llamacpp:requests_processing 2\n"
+                "llamacpp:requests_deferred 1\n")
+        idle = "llamacpp:requests_processing 0\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM1-Mistral": busy, "MM1-Gemma": idle}))
+        self._patch_watch_machinery(monkeypatch, ["MM1-Mistral", "MM1-Gemma"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert info["requests_active"] == 3
+        assert info["model_metrics"]["MM1-Mistral"]["prompt_tps"] == 261.15
+        # the endpoint is there, only its plain form is refused
+        assert "metrics" in info["api_features"]
+
+    def test_multi_model_all_idle_is_idle_not_warn(self, monkeypatch):
+        """Every model idle -> requests_active 0, not a missing field."""
+        idle = "llamacpp:requests_processing 0\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM2-Mistral": idle, "MM2-Gemma": idle}))
+        self._patch_watch_machinery(monkeypatch, ["MM2-Mistral", "MM2-Gemma"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert info["requests_active"] == 0
+
+    def test_plain_activity_answer_wins_over_the_sum(self, monkeypatch):
+        """A single-model server keeps its server-wide count (no summing)."""
+        plain = ("llamacpp:requests_processing 5\n"
+                 "llamacpp:requests_deferred 0\n")
+        per_model = ("llamacpp:requests_processing 2\n"
+                     "llamacpp:prompt_tokens_seconds 100\n")
+
+        def fake_get(port, path, accept, max_bytes=262_144, api_key="",
+                     timeout=None):
+            if path == "/metrics":
+                return 200, plain
+            if path == "/metrics?model=MM3-Mistral":
+                return 200, per_model
+            return 404, ""
+
+        monkeypatch.setattr(wol_host_service, "_http_get_loopback", fake_get)
+        self._patch_watch_machinery(monkeypatch, ["MM3-Mistral"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert info["requests_active"] == 5
+
+    def test_multi_model_without_activity_gauges_omits_field(self, monkeypatch):
+        """No activity gauge anywhere -> still unmeasurable, never "idle"."""
+        body = "llamacpp:prompt_tokens_total 100\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM4-Mistral": body, "MM4-Gemma": body}))
+        self._patch_watch_machinery(monkeypatch, ["MM4-Mistral", "MM4-Gemma"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert "requests_active" not in info
+
+    def test_partial_coverage_may_not_be_reported_as_idle(self, monkeypatch):
+        """A model that did not answer stays unknown - unknown is not "idle"."""
+        idle = "llamacpp:requests_processing 0\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM5-Mistral": idle}))  # MM5-Gemma -> 404
+        self._patch_watch_machinery(monkeypatch, ["MM5-Mistral", "MM5-Gemma"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert "requests_active" not in info
+
+    def test_partial_coverage_still_reports_a_busy_model(self, monkeypatch):
+        """One count above 0 is proof enough, however incomplete the rest is."""
+        busy = "llamacpp:requests_processing 1\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM6-Mistral": busy}))  # MM6-Gemma -> 404
+        self._patch_watch_machinery(monkeypatch, ["MM6-Mistral", "MM6-Gemma"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            info = wol_host_service._watched_processes(
+                ["llama-server.exe:8080"])["llama-server.exe:8080"]
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert info["requests_active"] == 1
+
+    def test_two_entries_on_one_port_do_not_share_one_sum(self, monkeypatch):
+        """Each watch entry reports its own count, not the port's doubled one."""
+        busy = "llamacpp:requests_processing 1\n"
+        monkeypatch.setattr(
+            wol_host_service, "_http_get_loopback",
+            self._multi_model_http({"MM7-Mistral": busy}))
+        self._patch_watch_machinery(monkeypatch, ["MM7-Mistral"])
+        wol_host_service._WATCH_PROCS.clear()
+        try:
+            result = wol_host_service._watched_processes(
+                ["llama-server.exe:8080", ":8080"])
+        finally:
+            wol_host_service._WATCH_PROCS.clear()
+        assert result["llama-server.exe:8080"]["requests_active"] == 1
+        assert result[":8080"]["requests_active"] == 1
+
     def test_watched_processes_reports_requests_active(self, monkeypatch):
         """v9: the watch entry carries requests_active when measurable."""
         proc = mock.MagicMock()
@@ -1091,8 +1284,8 @@ class TestRequestsActive:
             lambda port, api_key="": (["m"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
-        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics",
-                            lambda port, name, api_key="": None)
+        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics_and_activity",
+                            lambda port, name, api_key="": (None, None))
         monkeypatch.setattr(wol_host_service, "_fetch_api_activity",
                             lambda port, api_key="": 2)
         wol_host_service._WATCH_PROCS.clear()
@@ -1121,8 +1314,8 @@ class TestRequestsActive:
             lambda port, api_key="": (["m"], {}, True))
         monkeypatch.setattr(wol_host_service, "_probe_api_identity",
                             lambda port, api_up=False, api_key="": {})
-        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics",
-                            lambda port, name, api_key="": None)
+        monkeypatch.setattr(wol_host_service, "_fetch_model_metrics_and_activity",
+                            lambda port, name, api_key="": (None, None))
         monkeypatch.setattr(wol_host_service, "_fetch_api_activity",
                             lambda port, api_key="": None)
         wol_host_service._WATCH_PROCS.clear()

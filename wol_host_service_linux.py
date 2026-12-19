@@ -1119,6 +1119,34 @@ def _fetch_model_metrics(port: int, model_name: str,
                          api_key: str = "") -> "dict | None":
     """Per-model throughput from the server's ``GET /metrics`` endpoint.
 
+    Thin wrapper over :func:`_fetch_model_metrics_and_activity` that keeps the
+    throughput figure only; that function documents the body formats, the
+    latching rules and why one request per model has to answer both questions.
+    """
+    metrics, _activity = _fetch_model_metrics_and_activity(port, model_name,
+                                                          api_key)
+    return metrics
+
+
+def _fetch_model_metrics_and_activity(port: int, model_name: str,
+                                      api_key: str = "") -> "tuple":
+    """Per-model throughput **and** the activity count of one model.
+
+    One ``GET /metrics?model=<name>`` answers both questions, and that is what
+    makes the activity figure work on a **multi-model** server at all:
+    llama-swap, a llama.cpp router or Strata running several models refuse a
+    plain ``GET /metrics`` with **400 "model name is missing from the
+    request"** and serve nothing but the per-model body - which does carry that
+    model's own ``requests_processing`` / ``requests_deferred`` pair. Asking
+    twice per model is not an option: every llama.cpp ``/metrics`` scrape
+    resets that model's gauge bucket, so a second scrape would steal the
+    throughput measurement window (see the ordering note in
+    :func:`_watched_processes`).
+
+    Returns ``(metrics, activity)`` - either element ``None`` when it is not
+    measurable. *activity* is the count of this one model; the caller sums the
+    models of a port (:func:`_sum_model_activity`).
+
     Two body formats are understood (protocol v7):
 
     * **Prometheus text** (llama.cpp): the ``llamacpp:prompt_tokens_seconds``
@@ -1143,19 +1171,20 @@ def _fetch_model_metrics(port: int, model_name: str,
     gauges only cover the few moments since the previous ``/metrics`` scrape
     and stay 0 while a long request is still running, which used to leave
     such servers without any t/s figure at all.
-    ``None`` when nothing is known at all - servers without /metrics,
-    timeouts, non-200 and non-numeric values all degrade quietly so the
-    dashboard shows the plain model line without a suffix.
+    The throughput element is ``None`` when nothing is known at all -
+    servers without /metrics, timeouts, non-200 and non-numeric values all
+    degrade quietly so the dashboard shows the plain model line without a
+    suffix.
     """
     if not model_name:
-        return None
+        return None, None
     path = "/metrics?model=" + urllib.parse.quote(model_name)
     status, text = _http_get_loopback(port, path,
                                       "text/plain, application/json",
                                       api_key=api_key,
                                       timeout=WATCH_METRICS_TIMEOUT_S)
     if status != 200 or not text:
-        return None
+        return None, None
     fresh: dict = {}
     derived: dict = {}
     total: "float | None" = None
@@ -1218,7 +1247,7 @@ def _fetch_model_metrics(port: int, model_name: str,
         result.update(_MODEL_TPS_CACHE.get(key, {}))
     if total is not None and total > 0:
         result["total_tokens"] = int(total)
-    return result or None
+    return (result or None), _parse_api_activity(text)
 
 
 # --- API capability probe (protocol v7) ---------------------------------
@@ -1331,11 +1360,11 @@ def _probe_api_identity(port: int, api_up: bool = False,
     return result
 
 
-def _fetch_api_activity(port: int, api_key: str = "") -> "int | None":
-    """How many inference requests the API is processing right now (v9).
+def _parse_api_activity(text: str) -> "int | None":
+    """The "requests right now" count of one ``/metrics`` body (v9).
 
-    One plain ``GET /metrics`` (no model filter) per poll, understood in
-    both body formats:
+    Both body formats are understood, the same way for the plain body of a
+    single-model server and for the per-model body of a multi-model one:
 
     * **Prometheus text** (llama.cpp): ``llamacpp:requests_processing`` +
       ``llamacpp:requests_deferred`` summed - unlike the throughput gauges
@@ -1348,16 +1377,9 @@ def _fetch_api_activity(port: int, api_key: str = "") -> "int | None":
       phase, or ``live.tok_s``/``live.prefill_tok_s_mean`` > 0; idle (0)
       otherwise.
 
-    ``None`` when nothing is readable (no /metrics endpoint, timeout,
-    non-200, unparseable) so the field is simply absent and the client
-    hides its badge instead of guessing.
+    ``None`` when the body carries no activity metric at all, so the caller
+    can tell "idle" (0) from "not measurable" (no figure).
     """
-    status, text = _http_get_loopback(port, "/metrics",
-                                      "text/plain, application/json",
-                                      max_bytes=32_768, api_key=api_key,
-                                      timeout=WATCH_METRICS_TIMEOUT_S)
-    if status != 200 or not text:
-        return None
     if text.lstrip()[:1] == "{":
         try:
             payload = json.loads(text)
@@ -1389,6 +1411,45 @@ def _fetch_api_activity(port: int, api_key: str = "") -> "int | None":
     if processing is None and deferred is None:
         return None
     return int(max(0.0, processing or 0.0) + max(0.0, deferred or 0.0))
+
+
+def _sum_model_activity(counts: "list | None") -> "int | None":
+    """Sum the per-model activity counts of one port (None = nothing known).
+
+    A multi-model server only answers ``GET /metrics?model=<name>``, so its
+    "is anything running right now" is the sum over its models: one busy model
+    among idle ones is enough to make the total > 0, which is exactly what the
+    inference badge asks. ``None`` when no model reported a count - the port is
+    then unmeasurable as before, and the client keeps its struck bolt instead
+    of being told "idle".
+    """
+    counts = [c for c in (counts or []) if isinstance(c, int)]
+    if not counts:
+        return None
+    return int(sum(max(0, c) for c in counts))
+
+
+def _fetch_api_activity(port: int, api_key: str = "") -> "int | None":
+    """How many inference requests the API is processing right now (v9).
+
+    One plain ``GET /metrics`` (no model filter) per poll, interpreted by
+    :func:`_parse_api_activity`.
+
+    ``None`` when nothing is readable (no /metrics endpoint, timeout,
+    non-200, unparseable) so the field is simply absent and the client
+    hides its badge instead of guessing. A **multi-model** server (llama-swap,
+    a llama.cpp router, Strata with several models) answers this very request
+    with 400 "model name is missing from the request" - there the caller
+    (:func:`_watched_processes`) sums the per-model bodies it read for the
+    throughput figures instead.
+    """
+    status, text = _http_get_loopback(port, "/metrics",
+                                      "text/plain, application/json",
+                                      max_bytes=32_768, api_key=api_key,
+                                      timeout=WATCH_METRICS_TIMEOUT_S)
+    if status != 200 or not text:
+        return None
+    return _parse_api_activity(text)
 
 
 def _model_from_argv(argv: list) -> str:
@@ -1562,49 +1623,89 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
             # measurement window = one whole poll cycle. Scraping it last
             # would leave it a window of a few milliseconds - the gauges
             # then report 0 and the t/s suffix never appears.
-            tps_tasks: list[tuple[dict, int, str]] = []
-            for entry_result, port in ready:
+            # Keyed by position in "ready", not by port: a watch list may hold
+            # two entries for the same port, and each of them must report its
+            # own totals.
+            tps_tasks: list[tuple[int, dict, int, str]] = []
+            for index, (entry_result, port) in enumerate(ready):
                 for model in entry_result.get("models", []):
-                    tps_tasks.append((entry_result, port, model))
+                    tps_tasks.append((index, entry_result, port, model))
+            # The same per-model bodies answer the v9 activity question for a
+            # multi-model server, which refuses a plain GET /metrics outright.
+            per_model_activity: dict[int, list] = {}
+            per_model_answered: set = set()
+            # How many models each entry was expected to report: the sum may
+            # only be read as "idle" when every one of them answered.
+            per_model_scraped = {
+                index: len(entry_result.get("models", []))
+                for index, (entry_result, _port) in enumerate(ready)}
             if tps_tasks:
                 with ThreadPoolExecutor(
                         max_workers=min(len(tps_tasks), 8)) as pool:
                     tps_futures = {
-                        pool.submit(_fetch_model_metrics, port, model,
-                                    api_key):
-                            (entry_result, model)
-                        for entry_result, port, model in tps_tasks}
+                        pool.submit(_fetch_model_metrics_and_activity, port,
+                                    model, api_key):
+                            (index, entry_result, port, model)
+                        for index, entry_result, port, model in tps_tasks}
                     for fut in tps_futures:
                         try:
-                            metrics = fut.result()
+                            metrics, activity = fut.result()
                         except Exception:
-                            metrics = None
+                            metrics, activity = None, None
+                        tps_index, tps_entry, _tps_port, tps_model = \
+                            tps_futures[fut]
                         if metrics:
-                            tps_entry, tps_model = tps_futures[fut]
                             tps_entry.setdefault(
                                 "model_metrics", {})[tps_model] = metrics
+                            per_model_answered.add(tps_index)
+                        if activity is not None:
+                            per_model_activity.setdefault(
+                                tps_index, []).append(int(activity))
+                            per_model_answered.add(tps_index)
             # v9: the "inference running right now" probe - one extra loopback
             # GET per open port, parallel across ports. Runs after the
             # throughput scrape (see the bucket note above); its own gauges
             # (requests_processing/deferred) are instantaneous, so the order
-            # costs them nothing.
+            # costs them nothing. When that plain scrape does not answer, the
+            # activity of a multi-model server is still known: llama-swap, a
+            # llama.cpp router and Strata with several models answer
+            # GET /metrics only when a model is named, and the per-model
+            # bodies read above carry each model's own count - summing them
+            # needs no second request and keeps the bolt off its
+            # struck-through "not measurable" state.
             with ThreadPoolExecutor(max_workers=len(ready)) as pool:
-                activity_futures = {pool.submit(_fetch_api_activity, p, api_key): e
-                                    for e, p in ready}
+                activity_futures = {pool.submit(_fetch_api_activity, p, api_key):
+                                    (i, e, p)
+                                    for i, (e, p) in enumerate(ready)}
                 for fut in activity_futures:
                     try:
                         active = fut.result()
                     except Exception:
                         active = None
+                    index, entry, _port = activity_futures[fut]
+                    if active is None:
+                        counts = per_model_activity.get(index)
+                        if counts:
+                            active = _sum_model_activity(counts)
+                            # Any count above 0 proves the server is busy even
+                            # when a model did not answer. Zero may only be
+                            # reported as idle when EVERY resident model
+                            # reported zero - otherwise the busy one is simply
+                            # unreadable, and "unmeasurable" would be mistaken
+                            # for "idle".
+                            if (not active
+                                    and len(counts)
+                                    < per_model_scraped.get(index, 0)):
+                                active = None
                     if active is not None:
-                        activity_futures[fut]["requests_active"] = int(active)
+                        entry["requests_active"] = int(active)
             # Capability probe (protocol v7): which endpoints answer, what
             # the server is, and the display extras. TTL-cached per port
             # (WATCH_PROBE_TTL_S) so the identity probes run at most every
             # ~10 s even though the dashboard polls every 2-3 s. Last, for
             # the same bucket-reset reason: when its cache expires it scrapes
             # /metrics as well.
-            for entry_result, port in ready:
+            for index, (entry_result, port) in enumerate(ready):
                 try:
                     probe = _probe_api_identity(
                         port, bool(entry_result.get("api_up")), api_key)
@@ -1615,6 +1716,11 @@ def _watched_processes(watch: list, api_key: str = "") -> dict:
                     entry_result["api_kind"] = kind
                 features = (["models"] if entry_result.get("api_up") else [])
                 features += probe.get("api_features_extra", [])
+                if "metrics" not in features and index in per_model_answered:
+                    # The capability probe asks plain /metrics, which a
+                    # multi-model server refuses - the per-model scrapes
+                    # above prove the endpoint is there after all.
+                    features.append("metrics")
                 if features:
                     entry_result["api_features"] = features
                 if probe.get("api_info"):

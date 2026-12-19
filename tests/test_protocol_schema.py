@@ -312,8 +312,9 @@ def _fake_psutil_with_llama(monkeypatch, svc, port_open=True,
     monkeypatch.setattr(svc, "_probe_api_identity",
                         lambda port, api_up=False, api_key="": {})
     monkeypatch.setattr(
-        svc, "_fetch_model_metrics",
-        lambda port, name, api_key="": {"prompt_tps": 261.15, "predicted_tps": 26.65})
+        svc, "_fetch_model_metrics_and_activity",
+        lambda port, name, api_key="": ({"prompt_tps": 261.15,
+                                         "predicted_tps": 26.65}, None))
     svc._WATCH_PROCS.clear()
 
 
@@ -692,3 +693,27 @@ class TestContractInvariants:
                      "_STRATA_PREFILL_TPS_RE", "_STRATA_TOK_S_RE"):
             assert (getattr(linux_svc, name).pattern
                     == getattr(wol_host_service, name).pattern), name
+
+    def test_linux_core_matches_multi_model_activity_probe(self):
+        """Both services must rescue the bolt on a multi-model server alike.
+
+        Such a server (llama-swap, a llama.cpp model router) answers
+        ``GET /metrics`` with 400 and only the per-model body carries that
+        model's own activity gauges, so both cores have to read throughput and
+        activity from that one body and sum it the same way.
+        """
+        import wol_host_service_linux as linux_svc
+
+        body = ("llamacpp:prompt_tokens_seconds 100\n"
+                "llamacpp:requests_processing 2\n"
+                "llamacpp:requests_deferred 1\n")
+        for svc in (wol_host_service, linux_svc):
+            with mock.patch.object(svc, "_http_get_loopback",
+                                   lambda *a, **k: (200, body)):
+                metrics, activity = svc._fetch_model_metrics_and_activity(
+                    8080, "PARITY-M")
+            assert metrics == {"prompt_tps": 100.0}, svc
+            assert activity == 3, svc
+            assert svc._sum_model_activity([2, None, 1]) == 3, svc
+            assert svc._sum_model_activity(None) is None, svc
+            assert svc._parse_api_activity("no gauges here") is None, svc

@@ -681,12 +681,13 @@ Tragen Sie den Schlüssel im **Geräte-Dialog** im Feld **API-Key (Dashboard):**
 
 ### Der durchgestrichene Blitz
 
-Der Blitz in der Geräte-Kachel ist **bernsteinfarben durchgestrichen**, wenn der überwachte Inferenz-Server zwar läuft (API-Port offen, `/v1/models` antwortet), der Host Service seine **Aktivität aber nicht messen** kann. Vier Ursachen sind möglich:
+Der Blitz in der Geräte-Kachel ist **bernsteinfarben durchgestrichen**, wenn der überwachte Inferenz-Server zwar läuft (API-Port offen, `/v1/models` antwortet), der Host Service seine **Aktivität aber nicht messen** kann. Fünf Ursachen sind möglich:
 
 1. Der Server hat **keinen `/metrics`-Endpunkt** – dann ist die Aktivität prinzipiell nicht messbar.
 2. Der Server verlangt einen **API-Key**, der nicht im Geräte-Dialog steht (siehe oben).
 3. `/metrics` **antwortet zu langsam**. Der Endpunkt wird serverseitig aufgebaut (GPU-Abfragen, Systemstatistik); ältere Host Services gaben nach **0,6 s** auf, obwohl der Server kurz danach korrekt geantwortet hätte. Ab dem aktuellen Dienst wartet die `/metrics`-Abfrage **2 s** (`WATCH_METRICS_TIMEOUT_S`), die günstigen Abfragen (`/v1/models`, `/health`, `/props`) bleiben bei 0,6 s.
 4. `/metrics` antwortet, aber unter **Metrik-Namen, die der Dienst nicht kannte**. Gelesen werden die llama.cpp-Namen (`llamacpp:requests_processing` / `llamacpp:requests_deferred`) und seit dem aktuellen Dienst zusätzlich die **vLLM-Namen** (`vllm:num_requests_running` / `vllm:num_requests_waiting`). Das ist wichtig, weil viele Server den Format **aushandeln**: Strata liefert auf `Accept: application/json` seinen JSON-Body, auf `Accept: text/plain` dagegen Prometheus-Text mit `vllm:`- und `strata:`-Zeilen.
+5. Der Server betreut **mehrere Modelle** (llama-swap, ein llama.cpp-Model-Router, Strata mit mehreren Modellen). Dann gibt es **keine** Metrik für den ganzen Server: `http://RECHNER:PORT/metrics` antwortet mit **400** und der Meldung `model name is missing from the request`, weil die Zahlen **pro Modell** geführt werden. Ältere Host Services hatten danach aufgegeben — der Blitz blieb durchgestrichen, obwohl inference lief. Der aktuelle Dienst liest die Aktivität in diesem Fall aus demselben Body, den er für die tokens/s ohnehin holt (`/metrics?model=<Modellname>`) und addiert sie über alle **geladenen** Modelle des Ports: ein beschäftigtes Modell zwischen ruhenden reicht für den orangenen Blitz. Entladene Modelle werden **nicht** abgefragt — bei llama-swap würde so eine Anfrage das Modell **laden** und damit den laufenden Betrieb stören. Antwortet nicht jedes geladene Modell des Ports, gilt die Addition nur bei einem Wert über 0 (mindestens ein Modell arbeitet nachweislich); eine Null wäre eine Aussage über ein Modell, das nie gelesen wurde — dann bleibt der Blitz solange durchgestrichen, bis alle erreichbaren Modelle geantwortet haben.
 
 Prüfen Sie Latenz und Antwort auf dem Zielsystem:
 
@@ -695,7 +696,14 @@ curl.exe -s -o NUL -w "%{http_code} in %{time_total}s`n" http://127.0.0.1:PORT/m
 curl.exe -s -H "Accept: text/plain" http://127.0.0.1:PORT/metrics | Select-String "requests_running|requests_processing"
 ```
 
-Liegt die Zeit über 0,6 s, hilft ein aktualisierter Host Service (`--install`). Findet der zweite Befehl keine Zeile, exportiert der Server keine Aktivitäts-Metrik. Ob die Abfrage grundsätzlich klappt, sehen Sie im Dashboard am Tooltip der API-Zeile: dort listet die App die Endpunkte auf, die geantwortet haben – fehlt **`metrics`**, während `models` genannt wird, scheitert genau diese Abfrage.
+Liegt die Zeit über 0,6 s, hilft ein aktualisierter Host Service (`--install`). Findet der zweite Befehl keine Zeile, exportiert der Server keine Aktivitäts-Metrik — bei **400** in der ersten Zeile ist die Ursache Nummer 5: dann gehört die Abfrage mit Modellnamen gestellt, und nur **geladene** Modelle sind erlaubt (sie stehen in `http://127.0.0.1:PORT/v1/models` unter `status.value = loaded` bzw. `sleeping`):
+
+```
+curl.exe -s "http://127.0.0.1:PORT/v1/models" | Select-String -Pattern '"id"|"value"'
+curl.exe -s -H "Accept: text/plain" "http://127.0.0.1:PORT/metrics?model=MODELLNAME" | Select-String "requests_processing"
+```
+
+Ob die Abfrage grundsätzlich klappt, sehen Sie im Dashboard am Tooltip der API-Zeile: dort listet die App die Endpunkte auf, die geantwortet haben – fehlt **`metrics`**, während `models` genannt wird, scheitert genau diese Abfrage. (Bei einem Mehr-Modell-Server meldet der aktuelle Dienst `metrics`, sobald die Modell-Form geantwortet hat.)
 
 ### Batches erstellen und ausführen
 Im unteren Bereich verwalten Sie eine **Batch-Bibliothek pro Gerät**:

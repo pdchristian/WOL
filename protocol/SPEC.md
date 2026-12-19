@@ -242,7 +242,10 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
 * `api_features` (string-Array, **v7**): **nur wenn `api_port_open`** — die
   Endpunkte, die geantwortet haben (Teilmenge von `models`,`health`,
   `props`,`metrics`). Das Dashboard kann daraus ableiten, was verfuegbar ist,
-  statt still zu scheitern.
+  statt still zu scheitern. `metrics` wird **auch dann gemeldet**, wenn nur
+  die Model-Form `GET /metrics?model=<name>` geantwortet hat — ein Server mit
+  mehreren Modellen lehnt das nackte `/metrics` mit 400 ab, der Endpunkt ist
+  aber vorhanden (siehe `requests_active`).
 * `api_info` (object, **v7**): **nur wenn `api_port_open` und mindestens ein
   Extra ermittelbar** — Anzeige-Zusatz aus `/props`/`/health`: `server`
   (Build/Version, string), `context` (max. Kontextgroesse, int), `slots`
@@ -314,8 +317,29 @@ felder (`status`, `protocol`, `hostname`, `os`) sind immer vorhanden.
     oder `live.state`/`live.phase` eine nicht-Idle-Phase nennt
     (Idle = `idle`/`waiting`/`ready`) oder `live.tok_s` /
     `live.prefill_tok_s_mean` > 0; sonst 0.
-  Kein Feld, wenn `/metrics` nicht antwortet/parsebar (Client verbirgt dann
-  sein Inferenz-Badge statt zu raten).
+  * **Server mit mehreren Modellen** (llama-swap, llama.cpp-Model-Router,
+    Strata mit mehreren Modellen): dort beantwortet **kein** nacktes
+    `GET /metrics` die Frage — es antwortet **400** mit
+    `{"error":{"code":400,"message":"model name is missing from the
+    request"}}`, weil die Metriken pro Modell geführt werden. Der Host liest
+    die Aktivität dann aus denselben per-Model-Bodys, die er für
+    `model_metrics` ohnehin holt (`GET /metrics?model=<name>`, gleiches
+    Gauge-Paar je Modell) und **summiert** sie über alle residentes Modelle
+    des Ports: ein beschaeftigtes Modell zwischen idle anderen ergibt > 0,
+    was genau die Frage des Inferenz-Badges ist. Bewusst **kein zweiter**
+    Scrape pro Modell — jeder Scrape setzt das Messfenster dieses Modells
+    zurück (siehe `model_metrics`), und nur Residente werden gefragt, weil
+    eine Anfrage an ein entladenes Modell bei llama-swap dieses **laden**
+    würde.
+  Kein Feld, wenn weder das nackte `/metrics` noch ein per-Model-Body ein
+  Aktivitäts-Gauge liefert (Client verbirgt dann sein Inferenz-Badge statt
+  zu raten; ein nur ablehnendes `/metrics` war bisher der häufigste Grund für
+  den bernsteinfarben durchgestrichenen Blitz bei Mehr-Modell-Servern). Ebenso
+  kein Feld bei **teilweiser Abdeckung**: hat nicht jedes residentes Modell
+  des Ports geantwortet, darf die Summe nur als *beschäftigt* ausgewertet
+  werden (`> 0`), niemals als *idle* — ein nicht lesbares Modell ist
+  unbekannt, nicht null. Die Summe gehört je **Watch-Eintrag**, nicht je Port
+  (mehrere Einträge dürfen sich nicht gegenseitig hochzählen).
 
 Schema: [`schema/response-metrics.json`](schema/response-metrics.json)
 

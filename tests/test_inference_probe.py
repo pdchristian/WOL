@@ -10,12 +10,14 @@ target's own facts (:func:`resolve_host_facts`), which are what separate
 
 from wol_app.inference_probe import (
     CHECK_MAX_AGE_S,
+    _METRICS_MODEL_ATTEMPTS,
     http_get,
     is_unreachable,
     mask_key,
     port_facts,
     probe_device,
     probe_endpoint,
+    resident_models_from_body,
     resolve_host_facts,
     verdict_for_connect_failure,
     verdict_severity,
@@ -225,6 +227,77 @@ class TestProbeEndpoint:
                              connect=_connect("ok"), http_get=get)
         assert out["verdict"] == "metrics_unreadable"
         assert out["metrics"] == "unreadable"
+
+    # ── multi-model servers: /metrics only answers with a model named ───
+
+    MULTI = ('{"object":"list","data":['
+             '{"id":"Mistral-5-Nano-1M-111","status":{"value":"loaded"}},'
+             '{"id":"Qwen3.8-27B-GGUF:IQ4_XS","status":{"value":"unloaded"}}]}')
+
+    def test_multi_model_metrics_asked_per_resident_model(self):
+        """400 on plain /metrics -> the resident model's body decides."""
+        get, calls = _http((200, self.MULTI),
+                           (400, '{"error":{"code":400,"message":"model name '
+                                 'is missing from the request"}}'),
+                           (200, "# TYPE llamacpp:requests_processing gauge\n"
+                                 "llamacpp:requests_processing 0\n"))
+        out = probe_endpoint("a4-tv.lan", 8080, "k", connect=_connect("ok"),
+                             http_get=get)
+        assert out["verdict"] == "ok"
+        assert out["metrics"] == "ok"
+        assert out["metrics_model"] == "Mistral-5-Nano-1M-111"
+        assert [c[0] for c in calls] == [
+            "/v1/models", "/metrics",
+            "/metrics?model=Mistral-5-Nano-1M-111"]
+
+    def test_multi_model_probe_never_loads_an_unloaded_model(self):
+        """A request for a listed-but-unloaded model would LOAD it."""
+        body = '{"data":[{"id":"Big-27B","status":{"value":"unloaded"}}]}'
+        get, calls = _http((200, body), (400, '{"error":{}}'))
+        out = probe_endpoint("a4-tv.lan", 8080, "k", connect=_connect("ok"),
+                             http_get=get)
+        assert out["metrics"] == "unreadable"
+        assert [c[0] for c in calls] == ["/v1/models", "/metrics"]
+
+    def test_multi_model_model_name_is_url_encoded(self):
+        body = '{"data":[{"id":"unsloth/Qwen3.8-27B-GGUF:IQ4_XS"}]}'
+        get, calls = _http((200, body), (400, '{"error":{}}'), (200, "# x"))
+        out = probe_endpoint("a4-tv.lan", 8080, "k", connect=_connect("ok"),
+                             http_get=get)
+        assert out["metrics"] == "ok"
+        assert calls[2][0] == ("/metrics?model=unsloth%2FQwen3"
+                               ".8-27B-GGUF%3AIQ4_XS")
+
+    def test_many_models_bound_the_per_model_attempts(self):
+        """Each retry costs a full timeout, so only a few are ever tried."""
+        many = ("{"
+                '"data":[{"id":"m1"},{"id":"m2"},{"id":"m3"},{"id":"m4"},'
+                '{"id":"m5"}]}')
+        get, calls = _http(*( [(200, many)] + [(400, '{"error":{}}')] * 8 ))
+        out = probe_endpoint("a4-tv.lan", 8080, "k", connect=_connect("ok"),
+                             http_get=get)
+        assert out["metrics"] == "unreadable"
+        asked = [c[0] for c in calls]
+        assert asked == ["/v1/models", "/metrics", "/metrics?model=m1",
+                         "/metrics?model=m2", "/metrics?model=m3"], asked
+        assert len(asked) == 2 + _METRICS_MODEL_ATTEMPTS
+
+    def test_metrics_timeout_is_not_retried_per_model(self):
+        """No HTTP answer at all is a timeout; repeating it helps nobody."""
+        get, calls = _http((200, self.MULTI), (None, ""))
+        out = probe_endpoint("a4-tv.lan", 8080, "k", connect=_connect("ok"),
+                             http_get=get)
+        assert out["metrics"] == "unreadable"
+        assert [c[0] for c in calls] == ["/v1/models", "/metrics"]
+
+    def test_residency_of_a_models_body(self):
+        """Missing status = resident (plain llama.cpp), others compared."""
+        assert resident_models_from_body(self.MULTI) == ["Mistral-5-Nano-1M-111"]
+        assert resident_models_from_body('{"data":[{"id":"a"}]}') == ["a"]
+        assert resident_models_from_body('{"data":[{"id":"a","status":"loaded"},'
+                                         '{"id":"b","status":"not_loaded"}]}') == ["a"]
+        assert resident_models_from_body("") == []
+        assert resident_models_from_body("not json") == []
 
     def test_endpoint_without_key_is_a_note_not_a_fault(self):
         get, _calls = _http((200, '{"object": "list", "data": []}'), (200, "# x"))

@@ -592,9 +592,43 @@ Prometheus gauges `llamacpp:requests_processing` + `llamacpp:requests_deferred`
 `vllm:num_requests_running` + `vllm:num_requests_waiting` when the llama.cpp
 names are absent, or for a JSON server (e.g. Strata) maps
 `live.queued > 0` / a non-idle `live.state`/`live.phase` / `live.tok_s` > 0 to
-`1`, else `0`. Absent when `/metrics` is unreadable, so the client hides its
-badge instead of guessing. Fetched in the same `_watched_processes` thread pool
-as the model list (one extra `GET /metrics`, no model filter).
+`1`, else `0` — all of that lives in `_parse_api_activity(text)`, which both
+the plain body and a per-model body go through. Absent when nothing is
+readable, so the client hides its badge instead of guessing. Fetched in the
+same `_watched_processes` thread pool as the model list (one extra
+`GET /metrics`, no model filter).
+
+**Multi-model trap:** a server that hosts several models (llama-swap, a
+llama.cpp model router, Strata with more than one model) **refuses the plain
+`GET /metrics`** — it answers **400**
+`{"error":{"code":400,"message":"model name is missing from the request"}}`
+because its metrics are per model. `curl http://host:8080/metrics` shows
+exactly that, and it is why a perfectly healthy multi-model llama.cpp sat on
+the amber struck-through bolt: only `GET /metrics?model=<name>` answers. Since
+the throughput read already fetches that body,
+`_fetch_model_metrics_and_activity()` returns **both** the throughput map and
+this model's activity count from the *same* request (a second scrape per model
+would reset that model's gauge bucket — see the ordering note in
+`_watched_processes`), and when the plain probe came back empty the port's
+count is `_sum_model_activity()` over its models: idle models add 0, so a
+multi-model server finally reports `requests_active: 0` instead of nothing,
+and > 0 while a job runs. Two rules keep this safe: only **resident** models
+are ever asked (`models` is resident-only since v11), because on llama-swap a
+request naming an unloaded model **loads that model** — a metrics poll would
+swap the user's server; and the sum only kicks in when the plain probe failed,
+so a single-model server keeps its server-wide count. The accumulator is keyed
+by **watch entry**, never by port (two entries may name the same port and must
+not count each other's scrapes), and a **partial** answer set may only ever
+prove „busy": if some model of the port did not answer, an `0` sum would be a
+guess about a model that was never read, so the field stays absent.
+`inference_probe.probe_endpoint()` does the same on the client side: a
+non-200 (but real) HTTP answer on `/metrics` retries
+`GET /metrics?model=<name>` with up to `_METRICS_MODEL_ATTEMPTS` resident ids
+parsed from the `/v1/models` body it already has
+(`resident_models_from_body()`), which turns the stored verdict
+`metrics_unreadable` ("reachable · /metrics fehlt") back into `ok`. A port that
+never answered `/metrics` at all is not retried — that is a timeout, and each
+retry would pay it again.
 
 **`model_states` field (protocol v11):** `{display_name: "loaded"|"sleeping"|"unloaded"}`
 for **every** model the watched server lists on `GET /v1/models`, so a model that
@@ -634,7 +668,8 @@ alphanumeric key as ciphertext and silently drop it) and sends it with each
 drops (never truncates) anything longer than `WATCH_API_KEY_MAX_CHARS` (128)
 or outside printable ASCII, because the value ends up in a header — CR/LF
 would be header injection. It is threaded through `_http_get_loopback`,
-`_fetch_models_and_up`, `_fetch_loaded_models`, `_fetch_model_metrics`,
+`_fetch_models_and_up`, `_fetch_loaded_models`,
+`_fetch_model_metrics_and_activity` (and its `_fetch_model_metrics` wrapper),
 `_probe_api_identity` (whose TTL cache is keyed by `(port, api_key)` so a new
 key takes effect immediately) and `_fetch_api_activity`. It is **not** the
 device login — the service itself still authenticates with
