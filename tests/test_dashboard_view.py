@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QDialog,
     QMessageBox,
+    QScrollArea,
 )
 
 from wol_app.views.dashboard_view import (  # noqa: E402
@@ -131,6 +132,20 @@ class TestDashboardView:
         # Offline: the version hint disappears with the connection.
         view._on_metrics_failed("Connection timed out")
         assert "Host Service" not in view.mono.text()
+
+    def test_header_is_pinned_above_the_scrolled_body(self, view):
+        """Sticky header: the name row lives outside the scroll area.
+
+        Only widgets that are not part of the scrolled content can keep the
+        device name visible while the metric cards / batch editor scroll.
+        """
+        scroll = view.findChildren(QScrollArea)[0]
+        body = scroll.widget()
+        assert body is not None
+        assert not body.isAncestorOf(view.title)
+        header_bar = view.title.parentWidget()
+        assert header_bar is not None
+        assert header_bar.parentWidget() is view
 
     def test_apply_metrics_updates_cards(self, view, tmp_config):
         _, dev_id = tmp_config

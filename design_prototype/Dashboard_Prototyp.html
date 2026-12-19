@@ -49,8 +49,12 @@
   .nav-item.active { background: rgba(0,184,169,.14); color: var(--accent); font-weight: 600; }
 
   /* ===== Main ===== */
-  .main { flex: 1; overflow: auto; padding: 28px 36px; }
-  .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .main { flex: 1; overflow: auto; padding: 0 36px 28px; }
+  .page-header {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;
+    position: sticky; top: 0; z-index: 100;
+    background: var(--bg); padding: 28px 0 0;
+  }
   .page-header h1 { font-size: 22px; font-weight: 600; }
   .page-header p { color: var(--text-dim); font-size: 13px; margin-top: 3px; }
   .toolbar { display: flex; gap: 10px; margin-bottom: 20px; align-items: center; }

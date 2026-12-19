@@ -38,6 +38,17 @@
   .dashInRight{animation:dashR .22s ease}
   @keyframes dashL{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
   @keyframes dashR{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+  /* Sticky Header im Geräte-Dashboard: Gerätename/Status bleiben beim
+     Herunterscrollen sichtbar. Das Screen-Padding oben wandert in den Header
+     (inkl. Safe Area), damit er bündig klebt; die negativen Seitenränder
+     ziehen den undurchsichtigen Hintergrund über die ganzen 16px Gutter.
+     Wichtig: ".phone" wächst mit dem Inhalt, geschoben wird also das Dokument –
+     damit der Header nicht an dem (nie scrollenden) .screen klebt, darf das
+     Dashboard-Screen kein eigener Scroll-Container sein. */
+  #s-dash{padding-top:0;overflow:visible}
+  .dashHead{position:sticky;top:0;z-index:5;background:var(--bg);
+    border-bottom:1px solid var(--sep);
+    padding:calc(14px + env(safe-area-inset-top)) 16px 8px;margin:0 -16px 0}
   /* ── Typografie wie modern_theme.py (pageTitle 21/600, subtitle 12 dim) ── */
   .pageTitle{font-size:21px;font-weight:700;letter-spacing:-.3px}
   .pageSub{color:var(--text-dim);font-size:12px;margin-top:2px}

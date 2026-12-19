@@ -930,6 +930,12 @@ QScrollArea {{ border: none; background: transparent; }}
 QScrollArea > QWidget {{ background: {t['bg']}; }}
 QScrollArea > QWidget > QWidget {{ background: {t['bg']}; }}
 #pageContent {{ background: {t['bg']}; }}
+/* Dashboard: header row pinned above the scroll area (device name always
+   visible) - needs an opaque background + separator for the scrolled body. */
+#stickyPageHeader {{
+    background: {t['bg']};
+    border-bottom: 1px solid {t['border']};
+}}
 QScrollBar:vertical {{
     background: transparent; width: 10px; margin: 2px;
 }}

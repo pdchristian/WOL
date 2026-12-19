@@ -1119,21 +1119,33 @@ class DeviceDashboardView(QWidget):
     def _setup_ui(self) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        # No spacing: the gap between the header bar and the scrolled body
+        # comes from their margins, so nothing of the (unpainted) page
+        # background peeks through between the two.
+        outer.setSpacing(0)
+
+        # Sticky header: the row lives *above* the scroll area (not inside
+        # the scrolled content), so the device name stays visible while the
+        # metric cards and the batch editor scroll away underneath it.
+        header_bar = QWidget()
+        header_bar.setObjectName("stickyPageHeader")
+        header_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer.addWidget(header_bar)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        outer.addWidget(scroll)
 
         content = QWidget()
         content.setObjectName("pageContent")
         content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         scroll.setWidget(content)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(32, 26, 32, 26)
+        layout.setContentsMargins(32, 8, 32, 26)
         layout.setSpacing(14)
 
         # ── Header: back · title/badge · mono … interval · refresh ──
-        header = QHBoxLayout()
+        header = QHBoxLayout(header_bar)
+        header.setContentsMargins(32, 26, 32, 8)
         header.setSpacing(14)
         self.back_btn = QPushButton(Translations.tr("modern.dashboard.back"))
         self.back_btn.setObjectName("backButton")
@@ -1203,8 +1215,8 @@ class DeviceDashboardView(QWidget):
             self.interval_combo.setCurrentIndex(idx)
         self.interval_combo.currentIndexChanged.connect(self._on_interval_changed)
         header.addWidget(self.interval_combo, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addLayout(header)
-        layout.addSpacing(4)
+        # Added last so the header bar sits above the scrollable body.
+        outer.addWidget(scroll)
 
         # ── Services panel (watched processes, hidden when none) ─────
         self.svc_panel = QFrame()

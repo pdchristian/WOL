@@ -1962,22 +1962,24 @@ function renderDash(dir) {
   const anim = dir === "left" ? " dashInLeft" : dir === "right" ? " dashInRight" : "";
   const manyDash = dlist.length > 1;
   $("#s-dash").innerHTML = `<div class="dashSwap${anim}">
-    <div class="toolbar" style="align-items:center">
-      <button class="btn small" data-act="nav-devices">${esc(t("dash.back"))}</button>
-      ${manyDash ? `<button class="btn small navArrow" data-act="dash-prev" ${dpos <= 0 ? "disabled" : ""} title="${esc(t("dash.prev"))}">‹</button>
-      <button class="btn small navArrow" data-act="dash-next" ${dpos >= dlist.length - 1 ? "disabled" : ""} title="${esc(t("dash.next"))}">›</button>` : ""}
-      <span class="spacer"></span>
-      <span class="mono" style="font-size:11px">${esc(t("dash.interval"))}</span>
-      <select class="sel" data-act="dash-int" style="padding:6px 8px">
-        ${[2000,3000,5000,10000].map(v => `<option value="${v}" ${state.ui.dashInterval===v?"selected":""}>${v/1000} s</option>`).join("")}
-      </select>
+    <div class="dashHead">
+      <div class="toolbar" style="align-items:center">
+        <button class="btn small" data-act="nav-devices">${esc(t("dash.back"))}</button>
+        ${manyDash ? `<button class="btn small navArrow" data-act="dash-prev" ${dpos <= 0 ? "disabled" : ""} title="${esc(t("dash.prev"))}">‹</button>
+        <button class="btn small navArrow" data-act="dash-next" ${dpos >= dlist.length - 1 ? "disabled" : ""} title="${esc(t("dash.next"))}">›</button>` : ""}
+        <span class="spacer"></span>
+        <span class="mono" style="font-size:11px">${esc(t("dash.interval"))}</span>
+        <select class="sel" data-act="dash-int" style="padding:6px 8px">
+          ${[2000,3000,5000,10000].map(v => `<option value="${v}" ${state.ui.dashInterval===v?"selected":""}>${v/1000} s</option>`).join("")}
+        </select>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+        <div class="pageTitle" style="font-size:19px">${esc(d.name)}</div>
+        ${dlist.length > 1 ? `<span class="pill dashPos mono" title="${esc(t("dash.swipe"))}">${dpos + 1}/${dlist.length}</span>` : ""}
+        <span class="pill ${pill}">${esc(statusName(d))}</span>
+      </div>
+      <div class="mono">${esc([d.ip, d.mac].filter(Boolean).join(" · "))} · ${m && m.protocol >= 3 ? esc(t("hostv", { v: m.protocol })) : "—"}</div>
     </div>
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
-      <div class="pageTitle" style="font-size:19px">${esc(d.name)}</div>
-      ${dlist.length > 1 ? `<span class="pill dashPos mono" title="${esc(t("dash.swipe"))}">${dpos + 1}/${dlist.length}</span>` : ""}
-      <span class="pill ${pill}">${esc(statusName(d))}</span>
-    </div>
-    <div class="mono">${esc([d.ip, d.mac].filter(Boolean).join(" · "))} · ${m && m.protocol >= 3 ? esc(t("hostv", { v: m.protocol })) : "—"}</div>
     ${warn}
     ${showMetrics ? `
       <div class="sectionHeading" style="display:flex;justify-content:space-between;align-items:baseline">
