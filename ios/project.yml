@@ -33,7 +33,7 @@
           "PRODUCT_BUNDLE_IDENTIFIER": "de.wake-on-lan-manager",
           "PRODUCT_NAME": "WolManager",
           "MARKETING_VERSION": "2.7.4",
-          "CURRENT_PROJECT_VERSION": "12",
+          "CURRENT_PROJECT_VERSION": "227",
           "INFOPLIST_FILE": "WolManager/Info.plist",
           "IPHONEOS_DEPLOYMENT_TARGET": "16.0",
           "SWIFT_VERSION": "5.9",
@@ -66,6 +66,15 @@
           "LSRequiresIPhoneOS": true,
           "UILaunchScreen": { "UIColorName": "LaunchBackground" },
           "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
+          # TARGETED_DEVICE_FAMILY ist 1,2 (iPhone + iPad): XcodeGen schreibt die
+          # Info.plist aus project.yml — ohne diesen Key fiele die iPad-Ausrichtung
+          # bei jedem "xcodegen generate" weg.
+          "UISupportedInterfaceOrientations~ipad": [
+            "UIInterfaceOrientationLandscapeLeft",
+            "UIInterfaceOrientationLandscapeRight",
+            "UIInterfaceOrientationPortrait",
+            "UIInterfaceOrientationPortraitUpsideDown"
+          ],
           "UIUserInterfaceStyle": "Automatic",
           "UIApplicationSceneManifest": { "UIApplicationSupportsMultipleScenes": false },
           "NSLocalNetworkUsageDescription": "Wake-on-LAN Manager sendet Magic-Pakete und spricht den WOL Host Service in Ihrem lokalen Netzwerk an, um Geräte zu wecken, abzuschalten und ihren Status anzuzeigen.",
@@ -113,7 +122,7 @@
           "PRODUCT_BUNDLE_IDENTIFIER": "de.wake-on-lan-manager.watch",
           "PRODUCT_NAME": "WolManagerWatch",
           "MARKETING_VERSION": "2.7.4",
-          "CURRENT_PROJECT_VERSION": "6",
+          "CURRENT_PROJECT_VERSION": "227",
           "WATCHOS_DEPLOYMENT_TARGET": "10.0",
           "SWIFT_VERSION": "5.9",
           "TARGETED_DEVICE_FAMILY": "4",

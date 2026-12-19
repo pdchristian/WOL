@@ -24,13 +24,14 @@
 		2CD34A9BD2CEC4A681C0D3C1 /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE04592B5806F06186548C86 /* UpdateCheck.swift */; };
 		2D09D6E85970716AD66C12A9 /* HostServiceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44773AFF3EA4365D963646D1 /* HostServiceClient.swift */; };
 		2EE4C4E39542A4110EDB9B19 /* Validation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */; };
-		D0E1F2A3B4C5D6E7F8091A21 /* DeviceMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */; };
 		43F8F8D79F40618B3EADCCDC /* WolManagerWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 2F2D255B38F440A942A056A8 /* WolManagerWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		48522DBE02E42C2E090F82EC /* WatchCommandDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3CC1E357F51E601A4EB041 /* WatchCommandDispatcher.swift */; };
 		49A8FB1674221B295589DBBD /* MagicPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 918697C6C7EAE13B14A19AED /* MagicPacket.swift */; };
 		5E25BC3C20E9BFD133F0EBA2 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B06007E761479C1CDB76BAA /* Haptics.swift */; };
 		5FA674D697D018249AA08AE0 /* WatchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D4B63E55932A05A6302029 /* WatchService.swift */; };
 		604BB531228AEB3EB520EF9C /* UpdateCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966A1222BE1A0937DEB16664 /* UpdateCheckTests.swift */; };
+		6353422C15FA72EB3DFB6C9D /* DeviceMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E529EB88E8193D967FEFAD9D /* DeviceMerge.swift */; };
+		6CEF820BEAAB86EFFAA31A34 /* SharedSecret.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70F2BF3DC773A2245183702 /* SharedSecret.swift */; };
 		78A4F3E6814CCC2216444741 /* Ipv4Resolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2620D39E07FF0E2E272EFA /* Ipv4Resolver.swift */; };
 		86463039AF6A64AFFFB12C9D /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5045EFD5602623494321F2E0 /* Bridge.swift */; };
 		86DEA058AD5495C0C5613E31 /* MagicPacketTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B86995A0984D0DE3618B15D /* MagicPacketTests.swift */; };
@@ -43,6 +44,7 @@
 		A23C56EA918409FD59C2862C /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DDEE83B6F10253B383DBB30 /* WebViewController.swift */; };
 		AF2DD90E77903445CC997F37 /* AppContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4D8BEE15CF8ABB574A6E57 /* AppContainer.swift */; };
 		B1D257B7922F09E2A54BEC2A /* RemoteDesktop.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF93F71D2B0D8D262F8EC5BB /* RemoteDesktop.swift */; };
+		B30A5839C9672E26E9B9B59D /* SharedSecretTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7FF441B3FC7717FD7051473 /* SharedSecretTests.swift */; };
 		B9876992FCF4D5203546DF00 /* ShutdownConfirmView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE7D452E30DDC5AA4B1BFB5 /* ShutdownConfirmView.swift */; };
 		BB4E10D00B29999EF6B29D86 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EAA8CD5CCB8D7E3DA39E577 /* AppDelegate.swift */; };
 		BD98234B52AF8FB2F1995121 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 048A6F2DAF29D9E7B72E3BED /* Assets.xcassets */; };
@@ -121,7 +123,6 @@
 		7DDEE83B6F10253B383DBB30 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
 		83A538A2854AE6220C6B35DB /* ScheduleScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleScheduler.swift; sourceTree = "<group>"; };
 		8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Validation.swift; sourceTree = "<group>"; };
-		D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceMerge.swift; sourceTree = "<group>"; };
 		8D3CC1E357F51E601A4EB041 /* WatchCommandDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCommandDispatcher.swift; sourceTree = "<group>"; };
 		918697C6C7EAE13B14A19AED /* MagicPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MagicPacket.swift; sourceTree = "<group>"; };
 		966A1222BE1A0937DEB16664 /* UpdateCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheckTests.swift; sourceTree = "<group>"; };
@@ -130,13 +131,16 @@
 		9E4D8BEE15CF8ABB574A6E57 /* AppContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContainer.swift; sourceTree = "<group>"; };
 		A88BA43FEA9FACA00A8C9839 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		AB2620D39E07FF0E2E272EFA /* Ipv4Resolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ipv4Resolver.swift; sourceTree = "<group>"; };
+		B70F2BF3DC773A2245183702 /* SharedSecret.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSecret.swift; sourceTree = "<group>"; };
 		BA435C0F1DE951DA9227CB73 /* DocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPicker.swift; sourceTree = "<group>"; };
 		C9EE2609F215B497A12C2466 /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStore.swift; sourceTree = "<group>"; };
 		D1D4B63E55932A05A6302029 /* WatchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchService.swift; sourceTree = "<group>"; };
 		D6550E6DD20429E25E46703C /* BatchRunConfirmView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchRunConfirmView.swift; sourceTree = "<group>"; };
 		DBCA0F358D0F6D4E98E9045A /* WebApp */ = {isa = PBXFileReference; lastKnownFileType = folder; path = WebApp; sourceTree = SOURCE_ROOT; };
 		DF93F71D2B0D8D262F8EC5BB /* RemoteDesktop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDesktop.swift; sourceTree = "<group>"; };
+		E529EB88E8193D967FEFAD9D /* DeviceMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceMerge.swift; sourceTree = "<group>"; };
 		E782446E7E1A9930552B29B7 /* MetricsUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricsUI.swift; sourceTree = "<group>"; };
+		F7FF441B3FC7717FD7051473 /* SharedSecretTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSecretTests.swift; sourceTree = "<group>"; };
 		FE04592B5806F06186548C86 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheck.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -163,6 +167,7 @@
 				78CE8FB438687DF8F06AC3EA /* RemoteDesktopTests.swift */,
 				4A69BF020554ACE84D414677 /* RepoTests.swift */,
 				04C6A26EBD16915565E32B42 /* ScheduleEngineTests.swift */,
+				F7FF441B3FC7717FD7051473 /* SharedSecretTests.swift */,
 				966A1222BE1A0937DEB16664 /* UpdateCheckTests.swift */,
 				9A93B4216676A70825B59263 /* ValidationTests.swift */,
 				3076C6F309ABE328232E07C1 /* WatchCommandDispatcherTests.swift */,
@@ -219,10 +224,10 @@
 			isa = PBXGroup;
 			children = (
 				4B3521ACB9965B4FF1EF51E7 /* Csv.swift */,
+				E529EB88E8193D967FEFAD9D /* DeviceMerge.swift */,
 				7B06007E761479C1CDB76BAA /* Haptics.swift */,
 				E782446E7E1A9930552B29B7 /* MetricsUI.swift */,
 				DF93F71D2B0D8D262F8EC5BB /* RemoteDesktop.swift */,
-				D0E1F2A3B4C5D6E7F8091A22 /* DeviceMerge.swift */,
 				FE04592B5806F06186548C86 /* UpdateCheck.swift */,
 				8CB7B3E8E2DA7BE02735DE25 /* Validation.swift */,
 			);
@@ -253,6 +258,7 @@
 				A88BA43FEA9FACA00A8C9839 /* Models.swift */,
 				21BD1CCC42EF78403965A662 /* Repo.swift */,
 				C9EE2609F215B497A12C2466 /* SecureStore.swift */,
+				B70F2BF3DC773A2245183702 /* SharedSecret.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -435,6 +441,7 @@
 				CA3EE30C45DBDBC534E2467B /* RemoteDesktopTests.swift in Sources */,
 				0620A820D11997217FD2457B /* RepoTests.swift in Sources */,
 				8AF3C3C9322A537DE252BB1B /* ScheduleEngineTests.swift in Sources */,
+				B30A5839C9672E26E9B9B59D /* SharedSecretTests.swift in Sources */,
 				604BB531228AEB3EB520EF9C /* UpdateCheckTests.swift in Sources */,
 				904245C9459982F1FF360417 /* ValidationTests.swift in Sources */,
 				119A169149D84C0586897F7F /* WatchCommandDispatcherTests.swift in Sources */,
@@ -449,6 +456,7 @@
 				BB4E10D00B29999EF6B29D86 /* AppDelegate.swift in Sources */,
 				86463039AF6A64AFFFB12C9D /* Bridge.swift in Sources */,
 				DAB1CCF0F6CCC3ABA73B0EEC /* Csv.swift in Sources */,
+				6353422C15FA72EB3DFB6C9D /* DeviceMerge.swift in Sources */,
 				9EAC3D05BD961F83DDCC3809 /* DocumentPicker.swift in Sources */,
 				5E25BC3C20E9BFD133F0EBA2 /* Haptics.swift in Sources */,
 				2D09D6E85970716AD66C12A9 /* HostServiceClient.swift in Sources */,
@@ -463,7 +471,7 @@
 				E4299168D7DA309F263A87DC /* ScheduleEngine.swift in Sources */,
 				18F020CD1AC99B10F0234D0F /* ScheduleScheduler.swift in Sources */,
 				BDE0682B10B47E7803572891 /* SecureStore.swift in Sources */,
-				D0E1F2A3B4C5D6E7F8091A21 /* DeviceMerge.swift in Sources */,
+				6CEF820BEAAB86EFFAA31A34 /* SharedSecret.swift in Sources */,
 				2CD34A9BD2CEC4A681C0D3C1 /* UpdateCheck.swift in Sources */,
 				2EE4C4E39542A4110EDB9B19 /* Validation.swift in Sources */,
 				1ACCF3BBFEBF51BD306B4552 /* WatchBridgeService.swift in Sources */,
@@ -552,17 +560,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 227;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = WolManager/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				MARKETING_VERSION = 2.7.3;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 2.7.4;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager";
 				PRODUCT_NAME = WolManager;
 				SDKROOT = iphoneos;
@@ -576,14 +581,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 227;
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Wake-on-LAN";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "de.wake-on-lan-manager";
 				INFOPLIST_KEY_WKWatchOnly = NO;
-				MARKETING_VERSION = 2.7.3;
+				MARKETING_VERSION = 2.7.4;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager.watch";
 				PRODUCT_NAME = WolManagerWatch;
 				SDKROOT = watchos;
@@ -599,14 +604,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 227;
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Wake-on-LAN";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "de.wake-on-lan-manager";
 				INFOPLIST_KEY_WKWatchOnly = NO;
-				MARKETING_VERSION = 2.7.3;
+				MARKETING_VERSION = 2.7.4;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager.watch";
 				PRODUCT_NAME = WolManagerWatch;
 				SDKROOT = watchos;
@@ -664,17 +669,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 227;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = CH9M2M9R7N;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = WolManager/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				MARKETING_VERSION = 2.7.3;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 2.7.4;
 				PRODUCT_BUNDLE_IDENTIFIER = "de.wake-on-lan-manager";
 				PRODUCT_NAME = WolManager;
 				SDKROOT = iphoneos;

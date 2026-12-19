@@ -74,6 +74,26 @@ Das Projekt ist bereits checkt; nur das Signing-Team eintragen.
 > `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in der pbxproj sind nicht automatisch
 > aktuell — `xcodegen generate` auf dem Mac zieht sie aus `project.yml`.
 
+### TestFlight-Bau (Archiv + IPA)
+
+```bash
+./packaging/ios/build_ios.sh              # Build-Stempel + xcodegen + Archiv + IPA
+./packaging/ios/build_ios.sh --tests      # vorher XCTest auf dem Simulator
+./packaging/ios/build_ios.sh --upload \
+    --issuer <UUID> --key <KEY-ID> --key-path AuthKey_XXXX.p8
+```
+
+Das Skript baut **immer** über `xcodegen generate` — sonst stehen
+`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in der `pbxproj` noch auf dem alten
+Stand, und Xcode zeigt die falsche Version. `python3 write_build_info.py --ios`
+(trifft es beim `--ios` alle iOS-Targets) setzt die Build-Nummer von **iPhone und
+Apple Watch** auf denselben Git-Wert; App Store Connect verlangt pro Version eine
+neue, unbenutzte Build-Nummer. Ausgabe:
+`ios/build/WolManager_<version>-<build>.xcarchive` und
+`dist/ios/testflight/WolManager.ipa`. Ohne API-Key der zweite Weg: Xcode →
+Window → Organizer → dieses Archiv → *Distribute App* (dafür legt Xcode das
+Apple-Distribution-Zertifikat an).
+
 ### Tests
 
 ```bash
@@ -83,7 +103,7 @@ xcodebuild -scheme WolManager -destination 'platform=iOS Simulator,name=iPhone 1
 
 ### Device-Build (Gratis-Apple-ID reicht zum Testen auf dem eigenen iPhone)
 
-Gerät anschließen, in Xcode Team + Bundle-ID `de.wolmanager` setzen,
+Gerät anschließen, in Xcode Team + Bundle-ID `de.wake-on-lan-manager` setzen,
 „Trust" auf dem Gerät bestätigen, ▶ drücken.
 
 ## Berechtigungen / Hinweise
