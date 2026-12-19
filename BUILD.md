@@ -115,22 +115,39 @@ sudo apt install ./dist/wake-on-lan-manager_*_all.deb
 
 ## iOS / watchOS (`ios/`)
 
-**Nur auf einem Mac baubar** (Xcode 15+, Apple Silicon empfohlen).
+**Nur auf einem Mac baubar** (Xcode 15+, Apple Silicon empfohlen). Kompletter
+TestFlight-Vorbereitungs-Bau in einem Schritt:
 
 ```bash
 brew install xcodegen
-cd ios
-xcodegen generate          # erzeugt WolManager.xcodeproj aus project.yml
-open WolManager.xcodeproj   # Signing-Team setzen → ▶
+./packaging/ios/build_ios.sh              # → .xcarchive + IPA (kein Upload)
+./packaging/ios/build_ios.sh --tests      # vorher XCTest auf dem Simulator
+./packaging/ios/build_ios.sh --upload \
+    --issuer <UUID> --key <KEY-ID> --key-path AuthKey_XXXX.p8   # direkt hochladen
 ```
 
-- Das mitgeführte `.xcodeproj` geht auch direkt; nach Swift-Datei-Neuanlagen aber
-  besser XcodeGen neu generieren lassen (oder Datei manuell in `project.pbxproj`
-  eintragen).
-- Tests: `xcodebuild -scheme WolManager -destination 'platform=iOS Simulator,name=iPhone 15' test`
-- Watch-App: eigenes Schema `WolManagerWatch` (watchOS 10+).
-- Device-Build: Gratis-Apple-ID reicht für das eigene Gerät (Team + Bundle-ID
-  `de.wolmanager`, „Trust" auf dem Gerät).
+- Ergebnis: `ios/build/WolManager <version>-<build>.xcarchive` und
+  `dist/ios/testflight/WolManager.ipa` (dSYMs + `Packaging.log` daneben).
+- **`ios/WolManager.xcodeproj` ist generiert** — das Skript läuft deshalb
+  `xcodegen generate`. Ohne diesen Schritt stehen `MARKETING_VERSION` /
+  `CURRENT_PROJECT_VERSION` im `project.pbxproj` noch auf dem alten Stand
+  (Xcode zeigt dann z. B. 2.7.4/12 statt 2.7.4/226). Nach Swift-Datei-Neuanlagen
+  gilt dasselbe (oder Datei manuell in `project.pbxproj` eintragen).
+- Jede Info.plist-Änderung gehört in `project.yml` (`info.properties`): XcodeGen
+  überschreibt `WolManager/Info.plist`, händische Keys fallen sonst weg.
+- **Versions-Stempel:** `write_build_info.py --ios` schreibt
+  `CURRENT_PROJECT_VERSION` in **beide** Targets (iPhone und Watch) — App Store
+  Connect verlangt pro Version eine neue, unbenutzte Build-Nummer; das Skript
+  prüft nach dem Archiv, dass iPhone und Watch dieselbe Release tragen und die
+  Watch-App im Archiv/IPA unter `Watch/` eingebettet ist.
+- **Signatur:** Automatic Signing, Team `CH9M2M9R7N`, Bundle-IDs
+  `de.wake-on-lan-manager` (+ `.watch`). Der Export nach App Store Connect braucht
+  ein Apple-Distribution-Zertifikat; fehlt es, legt Xcode es mit `--upload` und
+  API-Key an, oder manuell: Xcode → Window → Organizer → Distribute App.
+- Tests einzeln: `xcodebuild -scheme WolManager -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`
+- Watch-App einzeln: Schema `WolManagerWatch` (watchOS 10+).
+- Device-Build (eigenes iPhone): Gratis-Apple-ID reicht, in Xcode Team +
+  Bundle-ID `de.wake-on-lan-manager` setzen, „Trust" auf dem Gerät.
 - Details und Plattform-Hinweise: [ios/README.md](ios/README.md).
 
 ---
@@ -186,7 +203,7 @@ Wo die Nummer pro Plattform steht:
 | Ubuntu | `2.7.4` | deb-Version `2.7.4+223-1` (`+`, weil dpkg kein zweites `-` erlaubt), Dateiname `wake-on-lan-manager_2.7.4+223-1_all.deb` |
 | macOS | `CFBundleShortVersionString` | `CFBundleVersion`, DMG `Wake-on-LAN Manager_2.7.4-223_arm64.dmg` |
 | Android | `versionName` | `versionCode` (Play verlangt streng monoton) → APK `wolmanager-android-html-2.7.4-223-debug.apk` |
-| iOS/watchOS | `MARKETING_VERSION` | `CURRENT_PROJECT_VERSION` — vor `xcodegen generate` setzen: `python3 write_build_info.py --ios` |
+| iOS/watchOS | `MARKETING_VERSION` | `CURRENT_PROJECT_VERSION` — `python3 write_build_info.py --ios` setzt sie in **beiden** Targets (iPhone + Watch), danach `xcodegen generate` (oder `build_ios.sh`), sonst bleibt das `.xcodeproj` alt |
 | WebApp (iOS/Android) | `APP_VERSION` | `versionCode` aus der Bridge → About-Zeile `2.7.4-223` |
 | Desktop-UI | `__version__` | About/„Über" über `build_info.display_version()` |
 
@@ -202,4 +219,4 @@ Nach einem Platform-Build, der Dateien der anderen Plattform anfasst
 | Ubuntu | `./packaging/build_deb.sh` | `.deb` | dpkg-deb (kein root) |
 | macOS | `./packaging/macos/build_macos.sh` | `.app` + `.dmg` | PyInstaller, unsigned |
 | Android | `.\build_html.ps1` | Debug-APK | JDK 21 + Gradle 8.7 + SDK |
-| iOS/watchOS | Xcode auf dem Mac | `.app` | Xcode 15+ / XcodeGen |
+| iOS/watchOS | `./packaging/ios/build_ios.sh` | `.xcarchive` + IPA | Xcode + XcodeGen, App Store Connect |
