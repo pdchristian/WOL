@@ -388,6 +388,9 @@ class ConfigManager:
             self._config_dir = self.config_path.parent
 
         self.config = self._load()
+        # Fingerprint of config.json as it was on disk during the last load or
+        # save; :meth:`reload_if_changed` compares the live file against it.
+        self._disk_stamp: tuple[int, int] | None = self._file_stamp()
         self._ensure_single_instance_key()
         self._apply_rustdesk_default()
 
@@ -487,6 +490,42 @@ class ConfigManager:
             _logger.warning("Legacy plaintext passwords detected — re-encrypting on save")
             self.save()
 
+    # --- External changes (host-service push) ---
+
+    def _file_stamp(self) -> tuple[int, int] | None:
+        """Cheap fingerprint (mtime_ns, size) of config.json, None when absent."""
+        try:
+            st = os.stat(self.config_path)
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size)
+
+    def reload_if_changed(self) -> bool:
+        """Re-read config.json when another process wrote it (protocol v13 push).
+
+        The Host Service merges a pushed device list into this user's config
+        file while the app may be running. Without a reload the GUI keeps its
+        in-memory list — and the next ``save()`` would write the stale devices
+        back, silently undoing the push ("push only works while the app is
+        closed"). A periodic poll in the main window calls this; it returns
+        True only when the in-memory config was actually replaced.
+
+        A file that is momentarily unreadable or invalid (the service writes
+        via temp + rename, so this is rare) is skipped instead of adopting the
+        defaults — the next poll retries.
+        """
+        stamp = self._file_stamp()
+        if stamp is None or stamp == self._disk_stamp:
+            return False
+        try:
+            with open(self.config_path, encoding="utf-8") as f:
+                json.load(f)
+        except (OSError, ValueError):
+            return False
+        self.config = self._load()
+        self._disk_stamp = self._file_stamp()
+        return True
+
     @staticmethod
     def _deep_merge(base: dict, override: dict) -> dict:
         """Recursively merge override into base, preserving defaults for missing nested keys."""
@@ -523,6 +562,9 @@ class ConfigManager:
             raise RuntimeError(f"Failed to save configuration: {e}") from e
         # Decrypt back so in-memory state stays plaintext
         self._decrypt_devices(self.config)
+        # Remember the resulting file state: our own writes must never look
+        # like an external change to reload_if_changed().
+        self._disk_stamp = self._file_stamp()
 
     # --- Devices ---
 

@@ -222,6 +222,7 @@
   "load.takeover.nopw": "Host y usuario de «{name}» aplicados — añada la contraseña",
   "load.takeover.pw": "Host, usuario {user} y contraseña de «{name}» aplicados",
   "load.title": "Cargar desde host",
+  "log.config_reloaded": "El servicio host cambió la configuración (push) — lista de dispositivos recargada.",
   "log_dialog.button.clear_logs": "Borrar registros",
   "log_dialog.button.export": "Exportar CSV",
   "log_dialog.button.refresh": "Actualizar",

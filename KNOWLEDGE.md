@@ -690,6 +690,13 @@ so a matched entry keeps the target's own password and API key. Nothing is delet
 devices that only exist on the target survive. `unchanged` is detected by comparing
 `json.dumps(..., sort_keys=True)` before and after, the write is atomic
 (`config.json.push.tmp` + `os.replace()`), and unrelated config keys are preserved.
+A **running WOL Manager on the target adopts the pushed file**: `ConfigManager.reload_if_changed()`
+(`wol_app/config.py`) fingerprints `config.json` (`st_mtime_ns` + `st_size`, refreshed on every
+load and save) and a 3-second `QTimer` in `ModernMainWindow._check_external_config_change()`
+re-reads it, refreshes every view through `_on_devices_changed()` and logs
+`log.config_reloaded`. Without that adoption the GUI would keep its in-memory list and its
+next `save()` would silently overwrite the push — which made pushes look like they only
+worked while the target's app was closed.
 Guards: authenticated, `NETWORK_GATE_COMMANDS` (`network_untrusted` on public networks)
 and `REPLAY_PROTECTED_COMMANDS` (`ts`/`nonce`); `SET_DEVICES_LIMIT` = 200 entries and
 `MAX_REQUEST_BYTES` = 4 194 304 for this command. Both cores (`wol_host_service.py`,

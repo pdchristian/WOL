@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -669,6 +670,83 @@ class TestDeviceApiKey(ConfigManagerTestBase):
         cm = ConfigManager(config_path=str(self.config_path))
         self.assertEqual(ConfigManager.get_device_api_key(
             cm.config["devices"][0]), "")
+
+
+class TestConfigExternalReload(ConfigManagerTestBase):
+    """Host-service push (protocol v13): the running app must adopt the file."""
+
+    def _touch(self):
+        """Ensure the file's mtime differs from any previous stamp."""
+        st = os.stat(self.config_path)
+        os.utime(self.config_path, ns=(st.st_mtime_ns + 1_000_000,) * 2)
+
+    def _external_push(self, devices: list):
+        data = {"devices": devices}
+        with open(self.config_path, "w") as f:
+            json.dump(data, f)
+        self._touch()
+
+    def test_no_reload_when_untouched(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        self.assertFalse(cm.reload_if_changed())
+
+    def test_own_save_is_not_an_external_change(self):
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.config["devices"] = [{"id": "1", "name": "PC",
+                                 "mac": "AA:BB:CC:DD:EE:FF"}]
+        cm.save()
+        self.assertFalse(cm.reload_if_changed())
+
+    def test_reload_picks_up_external_write(self):
+        self._write_raw({"devices": [{"id": "1", "name": "A",
+                                      "mac": "AA:BB:CC:DD:EE:01"}]})
+        cm = ConfigManager(config_path=str(self.config_path))
+        self._external_push([
+            {"id": "1", "name": "A", "mac": "AA:BB:CC:DD:EE:01"},
+            {"id": "2", "name": "B", "mac": "AA:BB:CC:DD:EE:02"}])
+        self.assertTrue(cm.reload_if_changed())
+        self.assertEqual([d["name"] for d in cm.get_devices()], ["A", "B"])
+        # Second poll must not reload again (stamp updated).
+        self.assertFalse(cm.reload_if_changed())
+
+    def test_reload_decrypts_pushed_secrets(self):
+        # A pushed merge carries the target's own "enc:" passwords through —
+        # the app must decrypt them like at startup.
+        cm = ConfigManager(config_path=str(self.config_path))
+        cm.config["devices"] = [{"id": "1", "name": "A",
+                                 "mac": "AA:BB:CC:DD:EE:01"}]
+        cm.save()  # file now holds enc: password fields (empty here)
+        self._external_push([{"id": "1", "name": "A",
+                              "mac": "AA:BB:CC:DD:EE:01",
+                              "password": "enc:" + base64.b64encode(
+                                  b"not-our-ciphertext").decode()}])
+        self.assertTrue(cm.reload_if_changed())
+        # Undecryptable values are dropped, the device itself survives.
+        self.assertEqual(cm.get_devices()[0]["name"], "A")
+
+    def test_corrupt_external_file_keeps_state(self):
+        self._write_raw({"devices": [{"id": "1", "name": "A",
+                                      "mac": "AA:BB:CC:DD:EE:01"}]})
+        cm = ConfigManager(config_path=str(self.config_path))
+        with open(self.config_path, "w") as f:
+            f.write("{ truncated")
+        self._touch()
+        self.assertFalse(cm.reload_if_changed())
+        self.assertEqual(len(cm.get_devices()), 1)
+        # A later valid write is picked up (stamp was NOT adopted).
+        self._external_push([
+            {"id": "1", "name": "A", "mac": "AA:BB:CC:DD:EE:01"},
+            {"id": "2", "name": "B", "mac": "AA:BB:CC:DD:EE:02"}])
+        self.assertTrue(cm.reload_if_changed())
+        self.assertEqual(len(cm.get_devices()), 2)
+
+    def test_deleted_file_is_skipped(self):
+        self._write_raw({"devices": [{"id": "1", "name": "A",
+                                      "mac": "AA:BB:CC:DD:EE:01"}]})
+        cm = ConfigManager(config_path=str(self.config_path))
+        os.remove(self.config_path)
+        self.assertFalse(cm.reload_if_changed())
+        self.assertEqual(len(cm.get_devices()), 1)
 
 
 if __name__ == "__main__":

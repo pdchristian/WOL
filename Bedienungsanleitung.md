@@ -321,6 +321,10 @@ das Passwort, die auch für Shutdown auf diesem PC verwendet werden).
 > **Wichtig:** Die Änderung passiert **erst** nach dem Push – die Vorschau ist unverbindlich.
 > Ein Ziel muss **Host Service v13 oder neuer** ausführen; ältere Versionen zeigen eine
 > Fehlermeldung, an Ihrer Konfiguration ändert sich dann nichts.
+>
+> **Läuft auf dem Ziel die WOL-Manager-App**, muss sie nicht geschlossen werden: Sie bemerkt
+> den Push innerhalb weniger Sekunden, lädt die Geräteliste neu und meldet das im
+> *Protokoll* („Konfiguration wurde vom Host-Dienst geändert“).
 
 #### Geräteliste von einem anderen PC holen
 1. Seitenleiste: **Verwalten**, Abschnitt *Geräte-Verwaltung* → **Laden**.

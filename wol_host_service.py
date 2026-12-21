@@ -2277,9 +2277,10 @@ def apply_devices(username: str, password: str, devices: object,
                 stats["unchanged"] += 1
     data["devices"] = existing
 
-    # Atomic rewrite (same directory, then rename). NOTE: this overwrites
-    # whatever is on disk — a WOL Manager GUI running on the target keeps
-    # its in-memory list until it reloads, exactly like an external edit.
+    # Atomic rewrite (same directory, then rename). A WOL Manager GUI that is
+    # running on this target polls config.json and adopts such external edits
+    # within a few seconds (ConfigManager.reload_if_changed), so a push works
+    # whether or not the app is open.
     tmp = path + ".push.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:

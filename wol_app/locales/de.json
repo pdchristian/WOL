@@ -222,6 +222,7 @@
   "load.takeover.nopw": "Host und Benutzer von „{name}“ übernommen — Passwort bitte ergänzen",
   "load.takeover.pw": "Host, Benutzer {user} und Passwort von „{name}“ übernommen",
   "load.title": "Von Host laden",
+  "log.config_reloaded": "Die Konfiguration wurde vom Host-Dienst geändert (Push) – Geräteliste neu geladen.",
   "log_dialog.button.clear_logs": "Protokoll löschen",
   "log_dialog.button.export": "Als CSV exportieren",
   "log_dialog.button.refresh": "Aktualisieren",

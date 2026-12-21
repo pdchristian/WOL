@@ -168,6 +168,17 @@ class ModernMainWindow(QMainWindow):
             self.engine.schedule_fired.connect(self._on_schedule_fired)
             self.engine.start_scheduler()
 
+        # A "push" from another PC is merged into THIS user's config.json by
+        # the Host Service while the app may be running. Poll the file and
+        # adopt its content so the GUI shows the pushed devices — and so the
+        # next save() cannot silently write the old list back over them.
+        self._config_poll_timer: QTimer | None = None
+        if not HEADLESS_MODE:
+            self._config_poll_timer = QTimer(self)
+            self._config_poll_timer.setInterval(3000)
+            self._config_poll_timer.timeout.connect(self._check_external_config_change)
+            self._config_poll_timer.start()
+
         # Honour the "keep running in the notification area" preference
         # (ui.close_to_tray) from the very first start.
         self._apply_tray_mode()
@@ -284,6 +295,24 @@ class ModernMainWindow(QMainWindow):
         self.dashboard_view.refresh_device_header()
         # New/removed devices change the prev/next sequence as well.
         self.dashboard_view.set_nav_statuses(self.devices_view.device_statuses())
+
+    def _check_external_config_change(self) -> None:
+        """Adopt config.json when the Host Service changed it (push from a peer).
+
+        Without this the running app would keep its stale device list and the
+        next save() would overwrite the pushed entries — the push appeared to
+        "only work" while the target's app was closed.
+        """
+        if not self.config.reload_if_changed():
+            return
+        # The device list (and everything else) now mirrors the file — the
+        # existing sync path refreshes devices, manage and dashboard views.
+        self._on_devices_changed()
+        try:
+            self.config.add_log("HOST-SERVICE", "CONFIG", "INFO",
+                                Translations.tr("log.config_reloaded"))
+        except Exception:
+            pass
 
     def open_device_dashboard(self, device_id: str) -> None:
         """Show the per-device dashboard (stack switch, no sidebar entry)."""

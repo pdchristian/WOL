@@ -222,6 +222,7 @@
   "load.takeover.nopw": "Hôte et utilisateur de « {name} » repris — veuillez ajouter le mot de passe",
   "load.takeover.pw": "Hôte, utilisateur {user} et mot de passe de « {name} » repris",
   "load.title": "Charger depuis un hôte",
+  "log.config_reloaded": "Configuration modifiée par le service hôte (push) — liste des appareils rechargée.",
   "log_dialog.button.clear_logs": "Effacer les journaux",
   "log_dialog.button.export": "Exporter CSV",
   "log_dialog.button.refresh": "Actualiser",
